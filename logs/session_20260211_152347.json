@@ -1,0 +1,90 @@
+{
+  "session_info": {
+    "session_id": "20260211_152347",
+    "duration_seconds": 0.0,
+    "start_time": "2026-02-11T15:23:47.595185",
+    "current_time": "2026-02-11T15:23:47.595231",
+    "logs_generated": 1,
+    "performance_stats": {
+      "total_sessions": 1,
+      "total_analyses": 1,
+      "avg_response_time": 45.2,
+      "success_rate": 1.0,
+      "most_analyzed_tickers": [
+        4
+      ],
+      "top_performers": []
+    },
+    "most_active_session": false
+  },
+  "logs": {
+    "user_inputs": [
+      {
+        "timestamp": "2026-02-11T15:23:47.595188",
+        "session_id": "20260211_152347",
+        "input_type": "demo_start",
+        "data": {
+          "message": "Testing superbase logging",
+          "timestamp": "2026-02-11T15:23:47.595186"
+        },
+        "screen": "{'message': 'Testing superbase logging', 'timestamp': '2026-02-11T15:23:47.595186'}"
+      }
+    ],
+    "portfolio_analysis": [],
+    "expert_results": [],
+    "recommendations": [],
+    "system_errors": [
+      {
+        "timestamp": "2026-02-11T15:23:47.595195",
+        "session_id": "20260211_152347",
+        "input_type": "error",
+        "error_type": "portfolio_analysis",
+        "message": "Failed to log portfolio analysis: 'datetime.datetime' object has no attribute 'format'",
+        "stack_trace": "Error in logging system"
+      },
+      {
+        "timestamp": "2026-02-11T15:23:47.595199",
+        "session_id": "20260211_152347",
+        "input_type": "error",
+        "error_type": "expert_results",
+        "message": "Failed to log expert results for AAPL: 'datetime.datetime' object has no attribute 'format'",
+        "stack_trace": "Error in logging system"
+      },
+      {
+        "timestamp": "2026-02-11T15:23:47.595203",
+        "session_id": "20260211_152347",
+        "input_type": "error",
+        "error_type": "recommendations",
+        "message": "Failed to log recommendations: 'datetime.datetime' object has no attribute 'format'",
+        "stack_trace": "Error in logging system"
+      },
+      {
+        "timestamp": "2026-02-11T15:23:47.595208",
+        "session_id": "20260211_152347",
+        "input_type": "error",
+        "error_type": "performance",
+        "message": "Failed to update performance stats: 'datetime.datetime' object has no attribute 'format'",
+        "stack_trace": "Error in logging system"
+      },
+      {
+        "timestamp": "2026-02-11T15:23:47.595228",
+        "session_id": "20260211_152347",
+        "input_type": "error",
+        "error_type": "report",
+        "message": "Failed to print session report: 'most_active_session'",
+        "stack_trace": "Error in logging system"
+      }
+    ],
+    "performance_metrics": []
+  },
+  "performance_stats": {
+    "total_sessions": 1,
+    "total_analyses": 1,
+    "avg_response_time": 45.2,
+    "success_rate": 1.0,
+    "most_analyzed_tickers": [
+      4
+    ],
+    "top_performers": []
+  }
+}

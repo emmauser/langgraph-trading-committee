@@ -227,8 +227,12 @@ def get_alpha_analysis(tickers, days_horizon=5):
             beta = info.get("beta", 1.0)  # Default to 1.0 (market beta) if missing
 
             # Calculate RSI/MACD just for extra context (optional, but good to keep)
-            rsi = ta.rsi(df['Close'], length=14).iloc[-1]
-            sma_50 = ta.sma(df['Close'], length=50).iloc[-1] if len(df) > 50 else current_price
+            close_series = df['Close']
+            rsi_series = ta.rsi(close_series, length=14)
+            sma_series = ta.sma(close_series, length=50)
+            
+            rsi = rsi_series.iloc[-1] if rsi_series is not None and not rsi_series.isna().iloc[-1] else 50
+            sma_50 = sma_series.iloc[-1] if len(df) > 50 and sma_series is not None and not sma_series.isna().iloc[-1] else current_price
 
             # --- 3. CONSTRUCT AI PROMPT ---
 

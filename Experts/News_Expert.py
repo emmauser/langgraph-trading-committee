@@ -45,7 +45,7 @@
 #     all_news = ""
 #
 #     for ticker in tickers:
-#         print(f"Fetching news for {ticker}...")
+# Rely on run.py for printing
 #         ticker_news = fetch_news(ticker)
 #         all_news += f"\n===== NEWS FOR {ticker} =====\n{ticker_news}\n"
 #
@@ -171,7 +171,7 @@ def get_news_analysis(tickers, days_horizon=5):
     all_news = ""
 
     for ticker in tickers:
-        print(f"Fetching news for {ticker}...")
+        # Rely on run.py for printing
         ticker_news = fetch_news(ticker)
         all_news += f"\n===== NEWS FOR {ticker} =====\n{ticker_news}\n"
 
