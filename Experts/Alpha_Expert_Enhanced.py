@@ -489,3 +489,4 @@ def get_enhanced_alpha_analysis(tickers, days_horizon=5):
         Articles Analyzed: {alpha_data['sentiment'].get('total_articles', 0)}
 
         === OPTIONS FLOW
+        """
