@@ -309,8 +309,7 @@
 #         for t in all_tickers:
 #             results[t] = analyze_ticker(t, horizon)
 #
-#         # 2. Extract Signals (REGEX METHOD)
-#         signals = extract_signals_regex(results)
+
 #
 #         # 3. Recommend (LLM REASONING)
 #         recs = generate_recommendations(signals, holdings, cash, watchlist, prices, results)
@@ -350,6 +349,7 @@ db = None
 
 # --- 1. SETUP & INPUTS ---
 
+
 def get_holdings():
     print("\nEnter your current holdings (format: TICKER:QTY,TICKER:QTY)")
     print("Example: AAPL:10,MSFT:5")
@@ -358,9 +358,9 @@ def get_holdings():
     holdings = {}
     if holdings_input:
         try:
-            for item in holdings_input.split(','):
-                if ':' in item:
-                    ticker, qty = item.split(':')
+            for item in holdings_input.split(","):
+                if ":" in item:
+                    ticker, qty = item.split(":")
                     holdings[ticker.upper().strip()] = float(qty.strip())
         except:
             print("Invalid format, using empty holdings")
@@ -379,7 +379,7 @@ def get_watchlist():
     print("\nEnter stocks you're interested in (comma separated)")
     print("Example: GOOGL,TSLA,NVDA")
     inp = input("Watchlist: ").strip()
-    return [t.upper().strip() for t in inp.split(',')] if inp else []
+    return [t.upper().strip() for t in inp.split(",")] if inp else []
 
 
 def get_horizon():
@@ -402,8 +402,8 @@ def get_current_prices(tickers, session_id):
             hist = yf.Ticker(ticker).history(period="5d")
 
             if not hist.empty:
-                price = hist['Close'].iloc[-1]
-                volume = hist['Volume'].iloc[-1] if len(hist) > 0 else None
+                price = hist["Close"].iloc[-1]
+                volume = hist["Volume"].iloc[-1] if len(hist) > 0 else None
                 prices[ticker] = price
                 print(f"   📊 {ticker}: ${price:.2f}")
 
@@ -417,9 +417,9 @@ def get_current_prices(tickers, session_id):
                         raw_data={
                             "price": float(price),
                             "volume": float(volume) if volume else None,
-                            "period": "5d"
+                            "period": "5d",
                         },
-                        success=True
+                        success=True,
                     )
 
                     # Save price snapshot
@@ -427,7 +427,7 @@ def get_current_prices(tickers, session_id):
                         session_id=session_id,
                         ticker=ticker,
                         price=float(price),
-                        volume=float(volume) if volume else None
+                        volume=float(volume) if volume else None,
                     )
             else:
                 prices[ticker] = 0.0
@@ -442,7 +442,7 @@ def get_current_prices(tickers, session_id):
                         data_type="price",
                         raw_data={},
                         success=False,
-                        error_message="No historical data available"
+                        error_message="No historical data available",
                     )
 
         except Exception as e:
@@ -458,13 +458,14 @@ def get_current_prices(tickers, session_id):
                     data_type="price",
                     raw_data={},
                     success=False,
-                    error_message=str(e)
+                    error_message=str(e),
                 )
 
     return prices
 
 
 # --- 2. ANALYSIS ENGINE WITH SUPABASE LOGGING ---
+
 
 def analyze_ticker(ticker, horizon, session_id):
     """Analyze a single ticker using all experts - WITH SUPABASE LOGGING"""
@@ -475,8 +476,9 @@ def analyze_ticker(ticker, horizon, session_id):
     try:
         print("   📰 Getting news...")
         from Experts.News_Expert import get_news_analysis
+
         news_result = str(get_news_analysis([ticker], horizon))
-        results['news'] = news_result
+        results["news"] = news_result
 
         # Parse and save to Supabase
         if db:
@@ -487,10 +489,10 @@ def analyze_ticker(ticker, horizon, session_id):
                     ticker=ticker,
                     expert_type="news",
                     analysis_text=news_result,
-                    prediction=parsed.get('prediction', 'Neutral'),
-                    confidence=parsed.get('confidence', 0),
-                    reasoning=parsed.get('reasoning', ''),
-                    bias=parsed.get('bias', 'Neutral')
+                    prediction=parsed.get("prediction", "Neutral"),
+                    confidence=parsed.get("confidence", 0),
+                    reasoning=parsed.get("reasoning", ""),
+                    bias=parsed.get("bias", "Neutral"),
                 )
 
             # Log the data fetch (news sources)
@@ -500,11 +502,11 @@ def analyze_ticker(ticker, horizon, session_id):
                 source="news_aggregator",
                 data_type="news",
                 raw_data={"expert_output": news_result[:500]},
-                success=True
+                success=True,
             )
 
     except Exception as e:
-        results['news'] = f"Error: {e}"
+        results["news"] = f"Error: {e}"
         if db:
             db.log_data_fetch(
                 session_id=session_id,
@@ -513,15 +515,16 @@ def analyze_ticker(ticker, horizon, session_id):
                 data_type="news",
                 raw_data={},
                 success=False,
-                error_message=str(e)
+                error_message=str(e),
             )
 
     # Market Expert
     try:
         print("   📈 Getting market data...")
         from Experts.Market_Expert import get_market_analysis
+
         market_result = str(get_market_analysis([ticker], horizon))
-        results['market'] = market_result
+        results["market"] = market_result
 
         if db:
             parsed = parse_expert_output(market_result, ticker)
@@ -531,10 +534,10 @@ def analyze_ticker(ticker, horizon, session_id):
                     ticker=ticker,
                     expert_type="market",
                     analysis_text=market_result,
-                    prediction=parsed.get('prediction', 'Neutral'),
-                    confidence=parsed.get('confidence', 0),
-                    reasoning=parsed.get('reasoning', ''),
-                    bias=parsed.get('bias', 'Neutral')
+                    prediction=parsed.get("prediction", "Neutral"),
+                    confidence=parsed.get("confidence", 0),
+                    reasoning=parsed.get("reasoning", ""),
+                    bias=parsed.get("bias", "Neutral"),
                 )
 
             db.log_data_fetch(
@@ -543,11 +546,11 @@ def analyze_ticker(ticker, horizon, session_id):
                 source="yahoo_finance",
                 data_type="market_data",
                 raw_data={"expert_output": market_result[:500]},
-                success=True
+                success=True,
             )
 
     except Exception as e:
-        results['market'] = f"Error: {e}"
+        results["market"] = f"Error: {e}"
         if db:
             db.log_data_fetch(
                 session_id=session_id,
@@ -556,15 +559,16 @@ def analyze_ticker(ticker, horizon, session_id):
                 data_type="market_data",
                 raw_data={},
                 success=False,
-                error_message=str(e)
+                error_message=str(e),
             )
 
     # Fundamental Expert
     try:
         print("   💰 Getting fundamentals...")
         from Experts.Fundemental_Expert import get_fundamental_analysis
+
         fund_result = str(get_fundamental_analysis([ticker], horizon))
-        results['fundamental'] = fund_result
+        results["fundamental"] = fund_result
 
         if db:
             parsed = parse_expert_output(fund_result, ticker)
@@ -574,10 +578,10 @@ def analyze_ticker(ticker, horizon, session_id):
                     ticker=ticker,
                     expert_type="fundamental",
                     analysis_text=fund_result,
-                    prediction=parsed.get('prediction', 'Neutral'),
-                    confidence=parsed.get('confidence', 0),
-                    reasoning=parsed.get('reasoning', ''),
-                    bias=parsed.get('bias', 'Neutral')
+                    prediction=parsed.get("prediction", "Neutral"),
+                    confidence=parsed.get("confidence", 0),
+                    reasoning=parsed.get("reasoning", ""),
+                    bias=parsed.get("bias", "Neutral"),
                 )
 
             db.log_data_fetch(
@@ -586,11 +590,11 @@ def analyze_ticker(ticker, horizon, session_id):
                 source="fmp_and_yahoo",
                 data_type="fundamentals",
                 raw_data={"expert_output": fund_result[:500]},
-                success=True
+                success=True,
             )
 
     except Exception as e:
-        results['fundamental'] = f"Error: {e}"
+        results["fundamental"] = f"Error: {e}"
         if db:
             db.log_data_fetch(
                 session_id=session_id,
@@ -599,15 +603,16 @@ def analyze_ticker(ticker, horizon, session_id):
                 data_type="fundamentals",
                 raw_data={},
                 success=False,
-                error_message=str(e)
+                error_message=str(e),
             )
 
     # Alpha Expert
     try:
         print("   🧠 Getting enhanced alpha...")
         from Experts.Alpha_Expert_Enhanced import get_enhanced_alpha_analysis
+
         alpha_result = str(get_enhanced_alpha_analysis([ticker], horizon))
-        results['alpha_enhanced'] = alpha_result
+        results["alpha_enhanced"] = alpha_result
 
         if db:
             parsed = parse_expert_output(alpha_result, ticker)
@@ -617,10 +622,10 @@ def analyze_ticker(ticker, horizon, session_id):
                     ticker=ticker,
                     expert_type="alpha",
                     analysis_text=alpha_result,
-                    prediction=parsed.get('prediction', 'Neutral'),
-                    confidence=parsed.get('confidence', 0),
-                    reasoning=parsed.get('reasoning', ''),
-                    bias=parsed.get('bias', 'Neutral')
+                    prediction=parsed.get("prediction", "Neutral"),
+                    confidence=parsed.get("confidence", 0),
+                    reasoning=parsed.get("reasoning", ""),
+                    bias=parsed.get("bias", "Neutral"),
                 )
 
             db.log_data_fetch(
@@ -629,11 +634,11 @@ def analyze_ticker(ticker, horizon, session_id):
                 source="yahoo_finance",
                 data_type="technical_alpha",
                 raw_data={"expert_output": alpha_result[:500]},
-                success=True
+                success=True,
             )
 
     except Exception as e:
-        results['alpha_enhanced'] = f"Error: {e}"
+        results["alpha_enhanced"] = f"Error: {e}"
         if db:
             db.log_data_fetch(
                 session_id=session_id,
@@ -642,7 +647,7 @@ def analyze_ticker(ticker, horizon, session_id):
                 data_type="technical_alpha",
                 raw_data={},
                 success=False,
-                error_message=str(e)
+                error_message=str(e),
             )
 
     print(f"   ✅ {ticker} analysis complete")
@@ -653,7 +658,11 @@ def parse_expert_output(text, ticker):
     """Parse expert output to extract structured data"""
     try:
         # Extract prediction
-        pred_match = re.search(r"Prediction:\s*\[?(Rise|Fall|Neutral|Bullish|Bearish)\]?", text, re.IGNORECASE)
+        pred_match = re.search(
+            r"Prediction:\s*\[?(Rise|Fall|Neutral|Bullish|Bearish)\]?",
+            text,
+            re.IGNORECASE,
+        )
         prediction = pred_match.group(1) if pred_match else "Neutral"
 
         # Extract confidence
@@ -661,54 +670,65 @@ def parse_expert_output(text, ticker):
         confidence = float(conf_match.group(1)) if conf_match else 0.0
 
         # Extract bias
-        bias_match = re.search(r"Overall Bias:\s*\[?(Bullish|Bearish|Neutral)\]?", text, re.IGNORECASE)
+        bias_match = re.search(
+            r"Overall Bias:\s*\[?(Bullish|Bearish|Neutral)\]?", text, re.IGNORECASE
+        )
         bias = bias_match.group(1) if bias_match else "Neutral"
 
         # Extract reasoning
-        reasoning_match = re.search(r"Reasoning:(.*?)(Overall Bias|Prediction)", text, re.DOTALL)
+        reasoning_match = re.search(
+            r"Reasoning:(.*?)(Overall Bias|Prediction)", text, re.DOTALL
+        )
         reasoning = reasoning_match.group(1).strip() if reasoning_match else ""
 
         return {
-            'prediction': prediction,
-            'confidence': confidence,
-            'bias': bias,
-            'reasoning': reasoning
+            "prediction": prediction,
+            "confidence": confidence,
+            "bias": bias,
+            "reasoning": reasoning,
         }
     except:
         return None
 
 
-def extract_signals_regex(analysis_results):
-    """Parses the actual "Prediction" and "Confidence" lines from expert text."""
-    print("\n🧠 Extracting high-precision signals...")
+def extract_signals_from_db(db, session_id, tickers):
+    """Extract trading signals from structured data in Supabase"""
+    print("\n🧠 Extracting signals from database...")
     signals = {}
 
-    for ticker, experts in analysis_results.items():
+    for ticker in tickers:
+        if not db:
+            signals[ticker] = {
+                "signal": "HOLD",
+                "confidence": 0,
+                "votes": {"BUY": 0, "SELL": 0, "HOLD": 0},
+            }
+            continue
+
+        predictions = db.get_expert_predictions(session_id, ticker)
+
         buy_score = 0
         sell_score = 0
         hold_score = 0
-        total_experts = 0
         confidence_sum = 0
+        total_experts = 0
 
-        for expert_name, report in experts.items():
-            if not isinstance(report, str): continue
+        for pred in predictions:
+            pred_str = (pred.get("prediction") or "").lower()
+            conf = pred.get("confidence", 0) or 0
 
-            pred_match = re.search(r"Prediction:\s*\[?(Rise|Fall|Neutral|Bullish|Bearish)\]?", report, re.IGNORECASE)
-            conf_match = re.search(r"Confidence:\s*\[?(\d+)%?\]?", report)
-
-            if pred_match:
+            if pred_str in ["rise", "bullish"]:
+                buy_score += 1
+                confidence_sum += conf
                 total_experts += 1
-                prediction = pred_match.group(1).lower()
-
-                confidence = float(conf_match.group(1)) if conf_match else 50.0
-                confidence_sum += confidence
-
-                if prediction in ['rise', 'bullish']:
-                    buy_score += 1
-                elif prediction in ['fall', 'bearish']:
-                    sell_score += 1
-                else:
-                    hold_score += 1
+            elif pred_str in ["fall", "bearish"]:
+                sell_score += 1
+                confidence_sum += conf
+                total_experts += 1
+            elif pred_str in ["neutral"]:
+                hold_score += 1
+                confidence_sum += conf
+                total_experts += 1
 
         if total_experts == 0:
             final_signal = "HOLD"
@@ -724,9 +744,9 @@ def extract_signals_regex(analysis_results):
                 final_signal = "HOLD"
 
         signals[ticker] = {
-            'signal': final_signal,
-            'confidence': avg_conf,
-            'votes': {'BUY': buy_score, 'SELL': sell_score, 'HOLD': hold_score}
+            "signal": final_signal,
+            "confidence": avg_conf,
+            "votes": {"BUY": buy_score, "SELL": sell_score, "HOLD": hold_score},
         }
 
     return signals
@@ -736,13 +756,16 @@ def get_llm_reasoning(ticker, analysis_results):
     """Generates a 1-sentence summary of WHY the decision was made."""
     try:
         from perplexipy import PerplexityClient
-        client = PerplexityClient(key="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")
+
+        client = PerplexityClient(
+            key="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"
+        )
 
         context = ""
         for expert, text in analysis_results.items():
             match = re.search(r"Reasoning:(.*?)(Overall|Prediction)", text, re.DOTALL)
             if match:
-                clean_text = match.group(1).strip().replace('\n', ' ')[:250]
+                clean_text = match.group(1).strip().replace("\n", " ")[:250]
                 context += f"{expert.upper()}: {clean_text} | "
 
         prompt = (
@@ -752,60 +775,65 @@ def get_llm_reasoning(ticker, analysis_results):
         )
 
         response = client.query(prompt)
-        return response.strip().replace('"', '')
+        return response.strip().replace('"', "")
 
     except Exception as e:
         return f"Consensus based on technical and fundamental alignment."
 
 
-def generate_recommendations(signals, holdings, cash, watchlist, prices, analysis_results, session_id):
+def generate_recommendations(
+    signals, holdings, cash, watchlist, prices, analysis_results, session_id
+):
     """Generate recommendations and save to Supabase"""
     print("\n🎯 Generating recommendations with AI reasoning...")
     recommendations = []
     all_tickers = list(holdings.keys()) + watchlist
 
     for ticker in all_tickers:
-        if ticker not in signals: continue
+        if ticker not in signals:
+            continue
 
         data = signals[ticker]
-        signal = data['signal']
-        conf = data['confidence']
+        signal = data["signal"]
+        conf = data["confidence"]
 
         reasoning = get_llm_reasoning(ticker, analysis_results.get(ticker, {}))
 
         rec = {
-            'ticker': ticker,
-            'action': 'HOLD',
-            'reasoning': reasoning,
-            'confidence': conf,
-            'priority': 'LOW'
+            "ticker": ticker,
+            "action": "HOLD",
+            "reasoning": reasoning,
+            "confidence": conf,
+            "priority": "LOW",
         }
 
         # Holdings logic
         if ticker in holdings:
-            rec['shares'] = holdings[ticker]
-            rec['current_value'] = holdings[ticker] * prices.get(ticker, 0)
+            rec["shares"] = holdings[ticker]
+            rec["current_value"] = holdings[ticker] * prices.get(ticker, 0)
 
-            if signal == 'SELL' and conf > 60:
-                rec['action'] = 'SELL'
-                rec['priority'] = 'HIGH' if conf > 75 else 'MEDIUM'
-            elif signal == 'BUY' and conf > 75:
-                rec['action'] = 'BUY_MORE'
-                rec['priority'] = 'MEDIUM'
+            if signal == "SELL" and conf > 60:
+                rec["action"] = "SELL"
+                rec["priority"] = "HIGH" if conf > 75 else "MEDIUM"
+            elif signal == "BUY" and conf > 75:
+                rec["action"] = "BUY_MORE"
+                rec["priority"] = "MEDIUM"
             else:
-                rec['action'] = 'HOLD'
+                rec["action"] = "HOLD"
 
         # Watchlist logic
         elif ticker in watchlist:
-            if signal == 'BUY' and conf > 60:
-                rec['action'] = 'BUY'
+            if signal == "BUY" and conf > 60:
+                rec["action"] = "BUY"
                 alloc = min(cash * 0.20, 2000)
-                rec['position_size'] = alloc
-                rec['shares_to_buy'] = alloc / prices.get(ticker, 1) if prices.get(ticker) else 0
-                rec['priority'] = 'HIGH' if conf > 75 else 'MEDIUM'
+                rec["position_size"] = alloc
+                rec["shares_to_buy"] = (
+                    alloc / prices.get(ticker, 1) if prices.get(ticker) else 0
+                )
+                rec["priority"] = "HIGH" if conf > 75 else "MEDIUM"
             else:
-                rec['action'] = 'WATCH'
-                rec['reasoning'] = f"Wait for stronger signal (Curr: {signal})"
+                rec["action"] = "WATCH"
+                rec["reasoning"] = f"Wait for stronger signal (Curr: {signal})"
 
         recommendations.append(rec)
 
@@ -814,17 +842,19 @@ def generate_recommendations(signals, holdings, cash, watchlist, prices, analysi
             db.save_recommendation(
                 session_id=session_id,
                 ticker=ticker,
-                action=rec['action'],
-                reasoning=rec['reasoning'],
-                confidence=rec['confidence'],
-                priority=rec['priority'],
-                shares=rec.get('shares'),
-                position_size=rec.get('position_size')
+                action=rec["action"],
+                reasoning=rec["reasoning"],
+                confidence=rec["confidence"],
+                priority=rec["priority"],
+                shares=rec.get("shares"),
+                position_size=rec.get("position_size"),
             )
 
     # Sort by priority and confidence
-    prio_map = {'HIGH': 3, 'MEDIUM': 2, 'LOW': 1}
-    recommendations.sort(key=lambda x: (prio_map[x['priority']], x['confidence']), reverse=True)
+    prio_map = {"HIGH": 3, "MEDIUM": 2, "LOW": 1}
+    recommendations.sort(
+        key=lambda x: (prio_map[x["priority"]], x["confidence"]), reverse=True
+    )
     return recommendations
 
 
@@ -843,14 +873,18 @@ def display_results(recommendations, portfolio_value, cash, count, start_time):
     print("-" * 40)
 
     for i, r in enumerate(recommendations, 1):
-        emoji = "🟢" if "BUY" in r['action'] else "🔴" if "SELL" in r['action'] else "🟡"
+        emoji = (
+            "🟢" if "BUY" in r["action"] else "🔴" if "SELL" in r["action"] else "🟡"
+        )
         print(f"{i}. {emoji} {r['action']} {r['ticker']}")
         print(f"   📝 {r['reasoning']}")
         print(f"   🎯 Conf: {r['confidence']:.1f}% | ⚡ Prio: {r['priority']}")
 
-        if 'shares_to_buy' in r:
-            print(f"   🛒 Buy {r['shares_to_buy']:.2f} shares (~${r['position_size']:.0f})")
-        if 'current_value' in r:
+        if "shares_to_buy" in r:
+            print(
+                f"   🛒 Buy {r['shares_to_buy']:.2f} shares (~${r['position_size']:.0f})"
+            )
+        if "current_value" in r:
             print(f"   💼 Holding Value: ${r['current_value']:.2f}")
         print("")
 
@@ -894,10 +928,7 @@ if __name__ == "__main__":
         session_id = None
         if db:
             session_id = db.create_user_session(
-                holdings=holdings,
-                cash=cash,
-                watchlist=watchlist,
-                horizon_days=horizon
+                holdings=holdings, cash=cash, watchlist=watchlist, horizon_days=horizon
             )
 
         # Get prices
@@ -908,11 +939,13 @@ if __name__ == "__main__":
         for t in all_tickers:
             results[t] = analyze_ticker(t, horizon, session_id)
 
-        # Extract signals
-        signals = extract_signals_regex(results)
+        # Extract signals from database
+        signals = extract_signals_from_db(db, session_id, all_tickers)
 
         # Generate recommendations
-        recs = generate_recommendations(signals, holdings, cash, watchlist, prices, results, session_id)
+        recs = generate_recommendations(
+            signals, holdings, cash, watchlist, prices, results, session_id
+        )
 
         # Display results
         curr_val = sum(holdings[t] * prices.get(t, 0) for t in holdings)

@@ -17,8 +17,9 @@ class TradingDatabase:
 
     # ==================== USER SESSION TRACKING ====================
 
-    def create_user_session(self, holdings: Dict, cash: float, watchlist: List[str],
-                            horizon_days: int) -> str:
+    def create_user_session(
+        self, holdings: Dict, cash: float, watchlist: List[str], horizon_days: int
+    ) -> str:
         """
         Create a new user session when analysis starts
         Returns: session_id
@@ -31,10 +32,12 @@ class TradingDatabase:
                 "watchlist": json.dumps(watchlist),
                 "horizon_days": horizon_days,
                 "portfolio_value": sum(holdings.values()) if holdings else 0,
-                "status": "in_progress"
+                "status": "in_progress",
             }
 
-            response = self.supabase.table("user_sessions").insert(session_data).execute()
+            response = (
+                self.supabase.table("user_sessions").insert(session_data).execute()
+            )
             session_id = response.data[0]["id"]
             print(f"✅ Session created: {session_id}")
             return session_id
@@ -43,18 +46,21 @@ class TradingDatabase:
             print(f"❌ Error creating session: {e}")
             return None
 
-    def update_session_results(self, session_id: str, recommendations: List[Dict],
-                               analysis_summary: str):
+    def update_session_results(
+        self, session_id: str, recommendations: List[Dict], analysis_summary: str
+    ):
         """Update session with final recommendations and analysis"""
         try:
             update_data = {
                 "recommendations": json.dumps(recommendations),
                 "analysis_summary": analysis_summary,
                 "status": "completed",
-                "completed_at": datetime.utcnow().isoformat()
+                "completed_at": datetime.utcnow().isoformat(),
             }
 
-            self.supabase.table("user_sessions").update(update_data).eq("id", session_id).execute()
+            self.supabase.table("user_sessions").update(update_data).eq(
+                "id", session_id
+            ).execute()
             print(f"✅ Session {session_id} updated with results")
 
         except Exception as e:
@@ -62,9 +68,16 @@ class TradingDatabase:
 
     # ==================== DATA SOURCE TRACKING ====================
 
-    def log_data_fetch(self, session_id: str, ticker: str, source: str,
-                       data_type: str, raw_data: Dict, success: bool = True,
-                       error_message: str = None):
+    def log_data_fetch(
+        self,
+        session_id: str,
+        ticker: str,
+        source: str,
+        data_type: str,
+        raw_data: Dict,
+        success: bool = True,
+        error_message: str = None,
+    ):
         """
         Log every data fetch from external sources (Yahoo, FMP, DuckDuckGo, etc.)
         """
@@ -77,7 +90,7 @@ class TradingDatabase:
                 "raw_data": json.dumps(raw_data),
                 "success": success,
                 "error_message": error_message,
-                "fetched_at": datetime.utcnow().isoformat()
+                "fetched_at": datetime.utcnow().isoformat(),
             }
 
             self.supabase.table("data_fetches").insert(log_entry).execute()
@@ -87,9 +100,17 @@ class TradingDatabase:
 
     # ==================== EXPERT ANALYSIS TRACKING ====================
 
-    def save_expert_analysis(self, session_id: str, ticker: str, expert_type: str,
-                             analysis_text: str, prediction: str, confidence: float,
-                             reasoning: str, bias: str):
+    def save_expert_analysis(
+        self,
+        session_id: str,
+        ticker: str,
+        expert_type: str,
+        analysis_text: str,
+        prediction: str,
+        confidence: float,
+        reasoning: str,
+        bias: str,
+    ):
         """
         Save individual expert analysis (News, Market, Alpha, Fundamental)
         """
@@ -103,10 +124,12 @@ class TradingDatabase:
                 "confidence": confidence,
                 "reasoning": reasoning,
                 "bias": bias,  # 'Bullish', 'Bearish', 'Neutral'
-                "analyzed_at": datetime.utcnow().isoformat()
+                "analyzed_at": datetime.utcnow().isoformat(),
             }
 
-            response = self.supabase.table("expert_analyses").insert(analysis_data).execute()
+            response = (
+                self.supabase.table("expert_analyses").insert(analysis_data).execute()
+            )
             return response.data[0]["id"]
 
         except Exception as e:
@@ -115,10 +138,15 @@ class TradingDatabase:
 
     # ==================== PRICE & MARKET DATA ====================
 
-    def save_price_snapshot(self, session_id: str, ticker: str, price: float,
-                            market_cap: Optional[float] = None,
-                            volume: Optional[float] = None,
-                            pe_ratio: Optional[float] = None):
+    def save_price_snapshot(
+        self,
+        session_id: str,
+        ticker: str,
+        price: float,
+        market_cap: Optional[float] = None,
+        volume: Optional[float] = None,
+        pe_ratio: Optional[float] = None,
+    ):
         """Save price snapshot for historical tracking"""
         try:
             price_data = {
@@ -128,7 +156,7 @@ class TradingDatabase:
                 "market_cap": market_cap,
                 "volume": volume,
                 "pe_ratio": pe_ratio,
-                "snapshot_time": datetime.utcnow().isoformat()
+                "snapshot_time": datetime.utcnow().isoformat(),
             }
 
             self.supabase.table("price_snapshots").insert(price_data).execute()
@@ -138,10 +166,17 @@ class TradingDatabase:
 
     # ==================== RECOMMENDATIONS TRACKING ====================
 
-    def save_recommendation(self, session_id: str, ticker: str, action: str,
-                            reasoning: str, confidence: float, priority: str,
-                            shares: Optional[float] = None,
-                            position_size: Optional[float] = None):
+    def save_recommendation(
+        self,
+        session_id: str,
+        ticker: str,
+        action: str,
+        reasoning: str,
+        confidence: float,
+        priority: str,
+        shares: Optional[float] = None,
+        position_size: Optional[float] = None,
+    ):
         """Save final trading recommendation"""
         try:
             rec_data = {
@@ -153,7 +188,7 @@ class TradingDatabase:
                 "priority": priority,
                 "shares": shares,
                 "position_size": position_size,
-                "recommended_at": datetime.utcnow().isoformat()
+                "recommended_at": datetime.utcnow().isoformat(),
             }
 
             self.supabase.table("recommendations").insert(rec_data).execute()
@@ -166,11 +201,13 @@ class TradingDatabase:
     def get_session_history(self, limit: int = 10):
         """Retrieve recent user sessions"""
         try:
-            response = self.supabase.table("user_sessions") \
-                .select("*") \
-                .order("created_at", desc=True) \
-                .limit(limit) \
+            response = (
+                self.supabase.table("user_sessions")
+                .select("*")
+                .order("created_at", desc=True)
+                .limit(limit)
                 .execute()
+            )
             return response.data
         except Exception as e:
             print(f"❌ Error fetching sessions: {e}")
@@ -179,12 +216,14 @@ class TradingDatabase:
     def get_ticker_analysis_history(self, ticker: str, limit: int = 5):
         """Get past analyses for a specific ticker"""
         try:
-            response = self.supabase.table("expert_analyses") \
-                .select("*") \
-                .eq("ticker", ticker) \
-                .order("analyzed_at", desc=True) \
-                .limit(limit) \
+            response = (
+                self.supabase.table("expert_analyses")
+                .select("*")
+                .eq("ticker", ticker)
+                .order("analyzed_at", desc=True)
+                .limit(limit)
                 .execute()
+            )
             return response.data
         except Exception as e:
             print(f"❌ Error fetching ticker history: {e}")
@@ -194,14 +233,31 @@ class TradingDatabase:
         """Track how recommendations performed (requires price updates)"""
         try:
             # Get recommendations
-            recs = self.supabase.table("recommendations") \
-                .select("*") \
-                .eq("session_id", session_id) \
+            recs = (
+                self.supabase.table("recommendations")
+                .select("*")
+                .eq("session_id", session_id)
                 .execute()
+            )
 
             return recs.data
         except Exception as e:
             print(f"❌ Error fetching recommendations: {e}")
+            return []
+
+    def get_expert_predictions(self, session_id: str, ticker: str):
+        """Query expert predictions for a specific ticker in a session"""
+        try:
+            response = (
+                self.supabase.table("expert_analyses")
+                .select("prediction, confidence, expert_type")
+                .eq("session_id", session_id)
+                .eq("ticker", ticker)
+                .execute()
+            )
+            return response.data
+        except Exception as e:
+            print(f"❌ Error fetching expert predictions: {e}")
             return []
 
 
