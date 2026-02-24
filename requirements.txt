@@ -1,20 +1,22 @@
+
 # Core Trading System Dependencies
 yfinance>=0.2.36
 pandas>=2.0.0
 numpy>=1.24.0
-pandas-ta>=0.3.14b
 requests>=2.31.0
 
 # LLM & Search
 perplexipy>=0.1.0
 duckduckgo-search>=5.0.0
+ddgs
+mistralai
 
 # Supabase Integration
 supabase>=2.3.0
 python-dotenv>=1.0.0
 
+# Reporting & PDF Generation
+fpdf>=1.7.2
+
 # Optional but recommended
 python-dateutil>=2.8.2
-
-ddgs
-mistralai
