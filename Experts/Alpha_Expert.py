@@ -5,9 +5,10 @@ import yfinance as yf
 import pandas_ta as ta
 from perplexipy import PerplexityClient
 import os
+from Config.settings import PERPLEXITY_API_KEY
 
 # Perplexity Key
-key = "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"
+key = PERPLEXITY_API_KEY
 client = PerplexityClient(key=key)
 
 # Database client

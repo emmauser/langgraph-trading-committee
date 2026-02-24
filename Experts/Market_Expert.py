@@ -5,11 +5,12 @@ from google import genai
 import yfinance as yf
 from perplexipy import PerplexityClient
 import os
+from Config.settings import PERPLEXITY_API_KEY
 
 # client = genai.Client(api_key="AIzaSyC1UTyjLKEuKQRfHvY2io_1z02MIpQBRww")
 
 # Perplexity Key
-key = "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"
+key = PERPLEXITY_API_KEY
 client = PerplexityClient(key=key)
 
 # Database client

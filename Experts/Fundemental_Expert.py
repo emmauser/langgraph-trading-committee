@@ -3,13 +3,14 @@ import requests
 import yfinance as yf
 from perplexipy import PerplexityClient
 import os
+from Config.settings import FINANCIAL_MODELING_PREP_API_KEY, PERPLEXITY_API_KEY
 
 # --- CONFIGURATION ---
 # Your Working Key
-FMP_API_KEY = "t12ckBdP55XCoAIgyeR2Kz5svZ5aMUhm"
+FMP_API_KEY = FINANCIAL_MODELING_PREP_API_KEY
 
 # Perplexity Key
-key = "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"
+key = PERPLEXITY_API_KEY
 client = PerplexityClient(key=key)
 
 # Database client

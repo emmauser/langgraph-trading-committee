@@ -342,6 +342,7 @@ load_dotenv()
 
 # Import Supabase integration
 from Supabase.supabase_integration import TradingDatabase
+from Config.settings import PERPLEXITY_API_KEY
 
 # Initialize Supabase (will be set after user input or env vars)
 db = None
@@ -617,9 +618,7 @@ def get_llm_reasoning(ticker, analysis_results):
     try:
         from perplexipy import PerplexityClient
 
-        client = PerplexityClient(
-            key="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"
-        )
+        client = PerplexityClient(key=PERPLEXITY_API_KEY)
 
         context = ""
         for expert, text in analysis_results.items():
