@@ -2,6 +2,7 @@
 Advanced Alpha Expert with Enhanced Features
 Includes sentiment analysis, options flow, insider trading patterns, and 10+ quantitative factors
 """
+
 import time
 import numpy as np
 import pandas as pd
@@ -13,6 +14,7 @@ import requests
 from typing import Dict, List, Tuple
 import json
 import re
+import os
 
 # Real-time data integration (optional)
 _realtime_warning_shown = False
@@ -20,6 +22,33 @@ _realtime_warning_shown = False
 # Perplexity Key
 key = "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"
 client = PerplexityClient(key=key)
+
+# Database client
+_db = None
+
+
+def get_db():
+    """Lazy load database connection"""
+    global _db
+    if _db is None:
+        from Supabase.supabase_integration import TradingDatabase
+
+        supabase_url = os.getenv("SUPABASE_URL")
+        supabase_key = os.getenv("SUPABASE_KEY")
+        if supabase_url and supabase_key:
+            _db = TradingDatabase(supabase_url, supabase_key)
+    return _db
+
+
+def save_alpha_to_db(session_id, ticker, alpha_factors):
+    """Save alpha data to database"""
+    db = get_db()
+    if db:
+        db.save_alpha_data(
+            session_id=session_id,
+            ticker=ticker,
+            alpha_factors=alpha_factors,
+        )
 
 
 class AdvancedAlphaExpert:
@@ -34,10 +63,13 @@ class AdvancedAlphaExpert:
         if not _realtime_warning_shown:
             try:
                 from realtime_data import data_pipeline
+
                 self.realtime_data = data_pipeline
                 print("✅ Real-time data pipeline loaded")
             except ImportError:
-                print("⚠️ Real-time data pipeline not available, using fallback sentiment analysis")
+                print(
+                    "⚠️ Real-time data pipeline not available, using fallback sentiment analysis"
+                )
             _realtime_warning_shown = True
 
     def calculate_advanced_alpha_factors(self, ticker: str) -> Dict:
@@ -50,10 +82,10 @@ class AdvancedAlphaExpert:
                 return {"error": "No price data found"}
 
             info = stock.info
-            current_price = df['Close'].iloc[-1]
+            current_price = df["Close"].iloc[-1]
 
             # FIX: Define close_series for calculations
-            close_series = df['Close']
+            close_series = df["Close"]
 
             # === ENHANCED ALPHA FACTORS ===
 
@@ -69,7 +101,7 @@ class AdvancedAlphaExpert:
             macd_signal = self._calculate_macd_signal(close_series)
 
             # 3. Volatility Metrics
-            historical_vol = self._calculate_volatility(df['Close'], 20)
+            historical_vol = self._calculate_volatility(df["Close"], 20)
             volatility_regime = self._calculate_volatility_regime(historical_vol)
 
             # 4. Volume Analysis
@@ -81,21 +113,21 @@ class AdvancedAlphaExpert:
             price_position = self._calculate_price_position(df, current_price)
 
             # 6. Value Factors
-            pe_ratio = info.get('forwardPE', info.get('trailingPE', np.nan))
-            pb_ratio = info.get('priceToBook', np.nan)
-            ps_ratio = info.get('priceToSalesTrailing12Months', np.nan)
-            ev_ebitda = info.get('enterpriseToEbitda', np.nan)
+            pe_ratio = info.get("forwardPE", info.get("trailingPE", np.nan))
+            pb_ratio = info.get("priceToBook", np.nan)
+            ps_ratio = info.get("priceToSalesTrailing12Months", np.nan)
+            ev_ebitda = info.get("enterpriseToEbitda", np.nan)
 
             # 7. Quality Factors
-            roe = info.get('returnOnEquity', 0)
-            roa = info.get('returnOnAssets', 0)
-            profit_margin = info.get('profitMargins', 0)
-            debt_to_equity = info.get('debtToEquity', 0)
+            roe = info.get("returnOnEquity", 0)
+            roa = info.get("returnOnAssets", 0)
+            profit_margin = info.get("profitMargins", 0)
+            debt_to_equity = info.get("debtToEquity", 0)
 
             # 8. Growth Factors
-            revenue_growth = info.get('revenueGrowth', 0)
-            earnings_growth = info.get('earningsGrowth', 0)
-            earnings_growth_quarterly = info.get('earningsQuarterlyGrowth', 0)
+            revenue_growth = info.get("revenueGrowth", 0)
+            earnings_growth = info.get("earningsGrowth", 0)
+            earnings_growth_quarterly = info.get("earningsQuarterlyGrowth", 0)
 
             # 9. Sentiment Analysis (from news)
             sentiment_score = self._get_sentiment_analysis(ticker)
@@ -107,17 +139,20 @@ class AdvancedAlphaExpert:
             insider_signal = self._analyze_insider_trading(ticker)
 
             # 12. Institutional Ownership
-            institutional_ownership = info.get('institutionalHolders', [])
-            inst_ownership_pct = sum(
-                holder['percentage'] for holder in institutional_ownership) if institutional_ownership else 0
+            institutional_ownership = info.get("institutionalHolders", [])
+            inst_ownership_pct = (
+                sum(holder["percentage"] for holder in institutional_ownership)
+                if institutional_ownership
+                else 0
+            )
 
             # 13. Short Interest
-            short_interest = info.get('shortPercentOfFloat', 0)
-            days_to_cover = info.get('shortRatio', 0)
+            short_interest = info.get("shortPercentOfFloat", 0)
+            days_to_cover = info.get("shortRatio", 0)
 
             # 14. Analyst Estimates
-            target_price = info.get('targetMeanPrice', current_price)
-            analyst_recommendation = info.get('recommendationKey', 'hold')
+            target_price = info.get("targetMeanPrice", current_price)
+            analyst_recommendation = info.get("recommendationKey", "hold")
             # Handle case where target_price is None or NaN
             if target_price and not pd.isna(target_price) and current_price:
                 price_target_upside = (target_price / current_price) - 1
@@ -125,67 +160,64 @@ class AdvancedAlphaExpert:
                 price_target_upside = 0.0
 
             # 15. Earnings Calendar
-            next_earnings_date = info.get('nextEarningsDate')
+            next_earnings_date = info.get("nextEarningsDate")
             earnings_surprise_history = self._get_earnings_surprise_history(ticker)
 
             return {
-                'momentum': {
-                    '1m': momentum_1m,
-                    '3m': momentum_3m,
-                    '6m': momentum_6m,
-                    '1y': momentum_1y
+                "momentum": {
+                    "1m": momentum_1m,
+                    "3m": momentum_3m,
+                    "6m": momentum_6m,
+                    "1y": momentum_1y,
                 },
-                'technical': {
-                    'rsi_14': rsi_14,
-                    'rsi_30': rsi_30,
-                    'macd_signal': macd_signal,
-                    'historical_vol': historical_vol,
-                    'volatility_regime': volatility_regime
+                "technical": {
+                    "rsi_14": rsi_14,
+                    "rsi_30": rsi_30,
+                    "macd_signal": macd_signal,
+                    "historical_vol": historical_vol,
+                    "volatility_regime": volatility_regime,
                 },
-                'volume': {
-                    'trend': volume_trend,
-                    'relative_volume': relative_volume
+                "volume": {"trend": volume_trend, "relative_volume": relative_volume},
+                "price_patterns": {
+                    "support_resistance": support_resistance,
+                    "price_position": price_position,
                 },
-                'price_patterns': {
-                    'support_resistance': support_resistance,
-                    'price_position': price_position
+                "fundamentals": {
+                    "pe_ratio": pe_ratio,
+                    "pb_ratio": pb_ratio,
+                    "ps_ratio": ps_ratio,
+                    "ev_ebitda": ev_ebitda,
+                    "roe": roe,
+                    "roa": roa,
+                    "profit_margin": profit_margin,
+                    "debt_to_equity": debt_to_equity,
+                    "revenue_growth": revenue_growth,
+                    "earnings_growth": earnings_growth,
+                    "earnings_growth_quarterly": earnings_growth_quarterly,
                 },
-                'fundamentals': {
-                    'pe_ratio': pe_ratio,
-                    'pb_ratio': pb_ratio,
-                    'ps_ratio': ps_ratio,
-                    'ev_ebitda': ev_ebitda,
-                    'roe': roe,
-                    'roa': roa,
-                    'profit_margin': profit_margin,
-                    'debt_to_equity': debt_to_equity,
-                    'revenue_growth': revenue_growth,
-                    'earnings_growth': earnings_growth,
-                    'earnings_growth_quarterly': earnings_growth_quarterly
+                "sentiment": sentiment_score,
+                "options": options_signal,
+                "insider": insider_signal,
+                "institutional": {
+                    "ownership_pct": inst_ownership_pct,
+                    "short_interest": short_interest,
+                    "days_to_cover": days_to_cover,
                 },
-                'sentiment': sentiment_score,
-                'options': options_signal,
-                'insider': insider_signal,
-                'institutional': {
-                    'ownership_pct': inst_ownership_pct,
-                    'short_interest': short_interest,
-                    'days_to_cover': days_to_cover
+                "analyst": {
+                    "target_price": target_price,
+                    "recommendation": analyst_recommendation,
+                    "price_target_upside": price_target_upside,
                 },
-                'analyst': {
-                    'target_price': target_price,
-                    'recommendation': analyst_recommendation,
-                    'price_target_upside': price_target_upside
+                "earnings": {
+                    "next_date": next_earnings_date,
+                    "surprise_history": earnings_surprise_history,
                 },
-                'earnings': {
-                    'next_date': next_earnings_date,
-                    'surprise_history': earnings_surprise_history
+                "metadata": {
+                    "current_price": current_price,
+                    "market_cap": info.get("marketCap", 0),
+                    "sector": info.get("sector", "Unknown"),
+                    "beta": info.get("beta", 1.0),
                 },
-                'metadata': {
-                    'current_price': current_price,
-                    'market_cap': info.get('marketCap', 0),
-                    'sector': info.get('sector', 'Unknown'),
-                    'beta': info.get('beta', 1.0)
-                }
             }
 
         except Exception as e:
@@ -195,7 +227,7 @@ class AdvancedAlphaExpert:
         """Calculate momentum over specified period"""
         if len(df) < period + 1:
             return 0.0
-        return (df['Close'].iloc[-1] / df['Close'].iloc[-period - 1]) - 1
+        return (df["Close"].iloc[-1] / df["Close"].iloc[-period - 1]) - 1
 
     def _calculate_rsi(self, close_series: pd.Series, period: int) -> float:
         """Calculate RSI with proper type handling"""
@@ -216,8 +248,16 @@ class AdvancedAlphaExpert:
         try:
             macd_df = ta.macd(close_series)
             if macd_df is not None and len(macd_df) > 1:
-                macd_line = macd_df.iloc[-2:].iloc[:, 0].values if len(macd_df.columns) > 0 else [0, 0]
-                signal_line = macd_df.iloc[-2:].iloc[:, 1].values if len(macd_df.columns) > 1 else [0, 0]
+                macd_line = (
+                    macd_df.iloc[-2:].iloc[:, 0].values
+                    if len(macd_df.columns) > 0
+                    else [0, 0]
+                )
+                signal_line = (
+                    macd_df.iloc[-2:].iloc[:, 1].values
+                    if len(macd_df.columns) > 1
+                    else [0, 0]
+                )
 
                 if len(macd_line) == 2 and len(signal_line) == 2:
                     current_diff = macd_line[1] - signal_line[1]
@@ -260,8 +300,8 @@ class AdvancedAlphaExpert:
         if len(df) < 20:
             return "neutral"
 
-        recent_vol = df['Volume'].tail(10).mean()
-        historical_vol = df['Volume'].head(-10).mean()
+        recent_vol = df["Volume"].tail(10).mean()
+        historical_vol = df["Volume"].head(-10).mean()
 
         if recent_vol > historical_vol * 1.2:
             return "increasing"
@@ -275,8 +315,8 @@ class AdvancedAlphaExpert:
         if len(df) < 31:
             return 1.0
 
-        current_vol = df['Volume'].iloc[-1]
-        avg_vol = df['Volume'].iloc[-31:-1].mean()
+        current_vol = df["Volume"].iloc[-1]
+        avg_vol = df["Volume"].iloc[-31:-1].mean()
 
         return current_vol / max(avg_vol, 1)
 
@@ -285,7 +325,7 @@ class AdvancedAlphaExpert:
         if len(df) < 50:
             return {"support": 0, "resistance": 0}
 
-        recent_prices = df['Close'].tail(50)
+        recent_prices = df["Close"].tail(50)
 
         # Simple support/resistance using recent min/max
         support = recent_prices.min()
@@ -301,10 +341,12 @@ class AdvancedAlphaExpert:
         sorted_levels = sorted(price_levels.items(), key=lambda x: x[1], reverse=True)
 
         if len(sorted_levels) >= 2:
-            current_price = df['Close'].iloc[-1]
+            current_price = df["Close"].iloc[-1]
             # Find nearest support and resistance
             supports = [level[0] for level in sorted_levels if level[0] < current_price]
-            resistances = [level[0] for level in sorted_levels if level[0] > current_price]
+            resistances = [
+                level[0] for level in sorted_levels if level[0] > current_price
+            ]
 
             if supports:
                 support = max(supports)
@@ -318,8 +360,8 @@ class AdvancedAlphaExpert:
         if len(df) < 50:
             return "middle"
 
-        recent_high = df['High'].tail(50).max()
-        recent_low = df['Low'].tail(50).min()
+        recent_high = df["High"].tail(50).max()
+        recent_low = df["Low"].tail(50).min()
 
         position = (current_price - recent_low) / (recent_high - recent_low)
 
@@ -338,26 +380,34 @@ class AdvancedAlphaExpert:
             news = stock.news
 
             if not news:
-                return {'sentiment_score': 0, 'source': 'none'}
+                return {"sentiment_score": 0, "source": "none"}
 
-            positive_words = ['bull', 'rise', 'gain', 'profit', 'growth', 'strong', 'buy']
-            negative_words = ['bear', 'fall', 'loss', 'decline', 'weak', 'sell', 'cut']
+            positive_words = [
+                "bull",
+                "rise",
+                "gain",
+                "profit",
+                "growth",
+                "strong",
+                "buy",
+            ]
+            negative_words = ["bear", "fall", "loss", "decline", "weak", "sell", "cut"]
 
             sentiment_score = 0
             for article in news[:10]:
-                title = article.get('title', '').lower()
+                title = article.get("title", "").lower()
                 pos_count = sum(1 for word in positive_words if word in title)
                 neg_count = sum(1 for word in negative_words if word in title)
                 sentiment_score += pos_count - neg_count
 
             return {
-                'sentiment_score': sentiment_score / max(len(news), 1),
-                'source': 'yfinance_news',
-                'articles_analyzed': len(news)
+                "sentiment_score": sentiment_score / max(len(news), 1),
+                "source": "yfinance_news",
+                "articles_analyzed": len(news),
             }
 
         except:
-            return {'sentiment_score': 0, 'source': 'error'}
+            return {"sentiment_score": 0, "source": "error"}
 
     def _analyze_options_flow(self, ticker: str, stock) -> Dict:
         """Analyze unusual options activity"""
@@ -365,30 +415,30 @@ class AdvancedAlphaExpert:
         try:
             options_dates = stock.options
             if not options_dates:
-                return {'signal': 'no_options_data'}
+                return {"signal": "no_options_data"}
 
             nearest_exp = options_dates[0]
             opt = stock.option_chain(nearest_exp)
 
-            call_volume = opt.calls['volume'].sum()
-            put_volume = opt.puts['volume'].sum()
+            call_volume = opt.calls["volume"].sum()
+            put_volume = opt.puts["volume"].sum()
             put_call_ratio = put_volume / max(call_volume, 1)
 
             return {
-                'call_volume': int(call_volume),
-                'put_volume': int(put_volume),
-                'put_call_ratio': round(put_call_ratio, 2),
-                'signal': 'normal' if 0.5 <= put_call_ratio <= 2.0 else 'unusual'
+                "call_volume": int(call_volume),
+                "put_volume": int(put_volume),
+                "put_call_ratio": round(put_call_ratio, 2),
+                "signal": "normal" if 0.5 <= put_call_ratio <= 2.0 else "unusual",
             }
 
         except:
-            return {'signal': 'error'}
+            return {"signal": "error"}
 
     def _detect_unusual_options_activity(self, options_data: Dict) -> bool:
         """Detect unusual options activity"""
-        call_volume = options_data.get('call_volume', 0)
-        put_volume = options_data.get('put_volume', 0)
-        put_call_ratio = options_data.get('put_call_ratio', 1.0)
+        call_volume = options_data.get("call_volume", 0)
+        put_volume = options_data.get("put_volume", 0)
+        put_call_ratio = options_data.get("put_call_ratio", 1.0)
 
         # Unusual activity indicators
         unusual_volume = (call_volume + put_volume) > 10000  # High volume
@@ -404,17 +454,17 @@ class AdvancedAlphaExpert:
         try:
             # Simulate insider analysis (in production, use real data)
             insider_data = {
-                'recent_insider_activity': 'minimal',
-                'buy_sell_ratio': 1.0,
-                'insider_confidence': 'neutral',
-                'notable_transactions': [],
-                'source': 'simulated'
+                "recent_insider_activity": "minimal",
+                "buy_sell_ratio": 1.0,
+                "insider_confidence": "neutral",
+                "notable_transactions": [],
+                "source": "simulated",
             }
 
             return insider_data
 
         except:
-            return {'signal': 'error'}
+            return {"signal": "error"}
 
     def _get_earnings_surprise_history(self, ticker: str) -> List:
         """Get earnings surprise history"""
@@ -425,7 +475,7 @@ class AdvancedAlphaExpert:
 advanced_alpha = AdvancedAlphaExpert()
 
 
-def get_enhanced_alpha_analysis(tickers, days_horizon=5):
+def get_enhanced_alpha_analysis(tickers, days_horizon=5, session_id=None):
     """Enhanced alpha analysis with 15+ factors"""
     if isinstance(tickers, str):
         tickers = [tickers]
@@ -445,6 +495,14 @@ def get_enhanced_alpha_analysis(tickers, days_horizon=5):
             reports += f"[{ticker}]\nError: {alpha_data['error']}\n\n"
             continue
 
+        # Save to database
+        if session_id:
+            save_alpha_to_db(
+                session_id=session_id,
+                ticker=ticker,
+                alpha_factors=alpha_data,
+            )
+
         # Generate AI analysis
         prompt = f"""
         You are an Elite Quantitative Alpha Analyst with expertise in multi-factor models.
@@ -456,37 +514,37 @@ def get_enhanced_alpha_analysis(tickers, days_horizon=5):
         COMPREHENSIVE ALPHA FACTORS:
 
         === MOMENTUM ANALYSIS ===
-        1-Month Momentum: {alpha_data['momentum']['1m']:.2%}
-        3-Month Momentum: {alpha_data['momentum']['3m']:.2%}
-        6-Month Momentum: {alpha_data['momentum']['6m']:.2%}
-        1-Year Momentum: {alpha_data['momentum']['1y']:.2%}
+        1-Month Momentum: {alpha_data["momentum"]["1m"]:.2%}
+        3-Month Momentum: {alpha_data["momentum"]["3m"]:.2%}
+        6-Month Momentum: {alpha_data["momentum"]["6m"]:.2%}
+        1-Year Momentum: {alpha_data["momentum"]["1y"]:.2%}
 
         === TECHNICAL INDICATORS ===
-        RSI (14): {alpha_data['technical']['rsi_14']:.2f}
-        RSI (30): {alpha_data['technical']['rsi_30']:.2f}
-        MACD Signal: {alpha_data['technical']['macd_signal']}
-        Historical Volatility: {alpha_data['technical']['historical_vol']:.2%}
-        Volatility Regime: {alpha_data['technical']['volatility_regime']}
+        RSI (14): {alpha_data["technical"]["rsi_14"]:.2f}
+        RSI (30): {alpha_data["technical"]["rsi_30"]:.2f}
+        MACD Signal: {alpha_data["technical"]["macd_signal"]}
+        Historical Volatility: {alpha_data["technical"]["historical_vol"]:.2%}
+        Volatility Regime: {alpha_data["technical"]["volatility_regime"]}
 
         === VOLUME ANALYSIS ===
-        Volume Trend: {alpha_data['volume']['trend']}
-        Relative Volume: {alpha_data['volume']['relative_volume']:.2f}
+        Volume Trend: {alpha_data["volume"]["trend"]}
+        Relative Volume: {alpha_data["volume"]["relative_volume"]:.2f}
 
         === PRICE PATTERNS ===
-        Support: ${alpha_data['price_patterns']['support_resistance']['support']:.2f}
-        Resistance: ${alpha_data['price_patterns']['support_resistance']['resistance']:.2f}
-        Price Position: {alpha_data['price_patterns']['price_position']}
+        Support: ${alpha_data["price_patterns"]["support_resistance"]["support"]:.2f}
+        Resistance: ${alpha_data["price_patterns"]["support_resistance"]["resistance"]:.2f}
+        Price Position: {alpha_data["price_patterns"]["price_position"]}
 
         === FUNDAMENTAL METRICS ===
-        P/E Ratio: {alpha_data['fundamentals']['pe_ratio']:.2f}
-        P/B Ratio: {alpha_data['fundamentals']['pb_ratio']:.2f}
-        ROE: {alpha_data['fundamentals']['roe']:.2%}
-        Debt/Equity: {alpha_data['fundamentals']['debt_to_equity']:.2f}
-        Revenue Growth: {alpha_data['fundamentals']['revenue_growth']:.2%}
+        P/E Ratio: {alpha_data["fundamentals"]["pe_ratio"]:.2f}
+        P/B Ratio: {alpha_data["fundamentals"]["pb_ratio"]:.2f}
+        ROE: {alpha_data["fundamentals"]["roe"]:.2%}
+        Debt/Equity: {alpha_data["fundamentals"]["debt_to_equity"]:.2f}
+        Revenue Growth: {alpha_data["fundamentals"]["revenue_growth"]:.2%}
 
         === SENTIMENT ANALYSIS ===
-        Sentiment Score: {alpha_data['sentiment'].get('sentiment_score', 0):.3f}
-        Articles Analyzed: {alpha_data['sentiment'].get('total_articles', 0)}
+        Sentiment Score: {alpha_data["sentiment"].get("sentiment_score", 0):.3f}
+        Articles Analyzed: {alpha_data["sentiment"].get("total_articles", 0)}
 
         === OPTIONS FLOW
         """

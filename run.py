@@ -428,22 +428,8 @@ def analyze_ticker(ticker, horizon, session_id=None):
         print("   📰 Getting news...")
         from Experts.News_Expert import get_news_analysis
 
-        news_result = str(get_news_analysis([ticker], horizon))
+        news_result = str(get_news_analysis([ticker], horizon, session_id))
         results["news"] = news_result
-
-        # Save raw news data
-        if db:
-            articles = []
-            if "Title:" in news_result:
-                for line in news_result.split("\n"):
-                    if "Title:" in line:
-                        articles.append({"title": line.split("Title:")[1].strip()})
-            db.save_news_data(
-                session_id=session_id or "pending",
-                ticker=ticker,
-                articles=articles,
-                tickers_related=[ticker],
-            )
 
         parsed = parse_expert_output(news_result, ticker)
         if parsed:
@@ -466,38 +452,8 @@ def analyze_ticker(ticker, horizon, session_id=None):
         print("   📈 Getting market data...")
         from Experts.Market_Expert import get_market_analysis
 
-        market_result = str(get_market_analysis([ticker], horizon))
+        market_result = str(get_market_analysis([ticker], horizon, session_id))
         results["market"] = market_result
-
-        # Extract trend and volatility from result
-        trend = "neutral"
-        volatility = 0.0
-        if "Trend:" in market_result:
-            for line in market_result.split("\n"):
-                if "Trend:" in line:
-                    trend_text = line.split("Trend:")[-1].strip().lower()
-                    if "up" in trend_text:
-                        trend = "upward"
-                    elif "down" in trend_text:
-                        trend = "downward"
-        if "Volatility" in market_result:
-            for line in market_result.split("\n"):
-                if "Volatility" in line and ":" in line:
-                    try:
-                        vol_text = line.split(":")[-1].strip().replace("%", "")
-                        volatility = float(vol_text)
-                    except:
-                        pass
-
-        # Save raw market data
-        if db:
-            db.save_market_data(
-                session_id=session_id or "pending",
-                ticker=ticker,
-                price_history=[],
-                trend=trend,
-                volatility=volatility,
-            )
 
         parsed = parse_expert_output(market_result, ticker)
         if parsed:
@@ -520,69 +476,8 @@ def analyze_ticker(ticker, horizon, session_id=None):
         print("   💰 Getting fundamentals...")
         from Experts.Fundemental_Expert import get_fundamental_analysis
 
-        fund_result = str(get_fundamental_analysis([ticker], horizon))
+        fund_result = str(get_fundamental_analysis([ticker], horizon, session_id))
         results["fundamental"] = fund_result
-
-        # Extract fundamental values
-        market_cap = None
-        price = None
-        pe_ratio = None
-        debt_equity = None
-        revenue_growth = None
-        sector = None
-
-        for line in fund_result.split("\n"):
-            if "Market Cap:" in line:
-                try:
-                    market_cap = float(
-                        line.split("Market Cap:")[-1]
-                        .strip()
-                        .replace(",", "")
-                        .replace("$", "")
-                        .replace("B", "e9")
-                        .replace("M", "e6")
-                    )
-                except:
-                    pass
-            elif "P/E" in line:
-                try:
-                    pe_ratio = float(
-                        line.split("P/E")[-1].strip().replace("Ratio:", "").strip()
-                    )
-                except:
-                    pass
-            elif "Debt" in line:
-                try:
-                    debt_equity = float(
-                        line.split("Debt/Equity")[-1].strip().replace(":", "").strip()
-                    )
-                except:
-                    pass
-            elif "Revenue Growth:" in line:
-                try:
-                    revenue_growth = (
-                        float(
-                            line.split("Revenue Growth:")[-1].strip().replace("%", "")
-                        )
-                        / 100
-                    )
-                except:
-                    pass
-            elif "Sector:" in line:
-                sector = line.split("Sector:")[-1].strip()
-
-        # Save raw fundamental data
-        if db:
-            db.save_fundamental_data(
-                session_id=session_id or "pending",
-                ticker=ticker,
-                market_cap=market_cap,
-                price=price,
-                pe_ratio=pe_ratio,
-                debt_equity=debt_equity,
-                revenue_growth=revenue_growth,
-                sector=sector,
-            )
 
         parsed = parse_expert_output(fund_result, ticker)
         if parsed:
@@ -605,50 +500,8 @@ def analyze_ticker(ticker, horizon, session_id=None):
         print("   🧠 Getting enhanced alpha...")
         from Experts.Alpha_Expert_Enhanced import get_enhanced_alpha_analysis
 
-        alpha_result = str(get_enhanced_alpha_analysis([ticker], horizon))
+        alpha_result = str(get_enhanced_alpha_analysis([ticker], horizon, session_id))
         results["alpha_enhanced"] = alpha_result
-
-        # Extract alpha factors from the result
-        alpha_factors = {}
-
-        # Parse momentum
-        if "Momentum:" in alpha_result:
-            alpha_factors["momentum"] = {}
-            for line in alpha_result.split("\n"):
-                if "1-Month Momentum:" in line:
-                    try:
-                        alpha_factors["momentum"]["1m"] = (
-                            float(line.split(":")[-1].replace("%", "").strip()) / 100
-                        )
-                    except:
-                        pass
-                elif "3-Month Momentum:" in line:
-                    try:
-                        alpha_factors["momentum"]["3m"] = (
-                            float(line.split(":")[-1].replace("%", "").strip()) / 100
-                        )
-                    except:
-                        pass
-
-        # Parse technical
-        if "RSI" in alpha_result:
-            alpha_factors["technical"] = {}
-            for line in alpha_result.split("\n"):
-                if "RSI (14):" in line:
-                    try:
-                        alpha_factors["technical"]["rsi_14"] = float(
-                            line.split(":")[-1].strip()
-                        )
-                    except:
-                        pass
-
-        # Save raw alpha data
-        if db and alpha_factors:
-            db.save_alpha_data(
-                session_id=session_id or "pending",
-                ticker=ticker,
-                alpha_factors=alpha_factors,
-            )
 
         parsed = parse_expert_output(alpha_result, ticker)
         if parsed:
@@ -918,12 +771,26 @@ if __name__ == "__main__":
     all_tickers = list(set(list(holdings.keys()) + watchlist))
 
     if all_tickers:
-        # Initialize session tracking for new architecture
-        session_id = "pending"
-        expert_outputs = {}  # {ticker: {expert_type: prediction}}
-
         # Get prices
         prices = get_current_prices(all_tickers)
+
+        # Initialize supervisor session first to get real session_id
+        session_id = None
+        expert_outputs = {}  # {ticker: {expert_type: prediction}}
+
+        # Import Supervisor's save function
+        from Models.Supervisor import save_supervisor_session
+
+        session_id = save_supervisor_session(
+            portfolio_amount=cash,
+            holdings=holdings,
+            watchlist=watchlist,
+            expert_outputs={},  # Will be updated after analysis
+            supervisor_decisions={},  # Will be updated after analysis
+        )
+        # If session creation failed, use fallback
+        if not session_id:
+            session_id = "pending"
 
         # Analyze all tickers (pass session_id for expert data tables)
         results = {}
@@ -931,6 +798,8 @@ if __name__ == "__main__":
             result = analyze_ticker(t, horizon, session_id)
             results[t] = result
             # Collect expert predictions for supervisor session
+            if "expert_predictions" not in locals():
+                expert_outputs = {}
             expert_outputs[t] = result.get("expert_predictions", {})
 
         # Extract signals from collected data
@@ -945,8 +814,8 @@ if __name__ == "__main__":
         curr_val = sum(holdings[t] * prices.get(t, 0) for t in holdings)
         display_results(recs, curr_val, cash, len(all_tickers), start_time)
 
-        # Save to supervisor_sessions (new architecture)
-        if db:
+        # Update supervisor session with expert outputs and decisions
+        if session_id and session_id != "pending":
             supervisor_decisions = {
                 t: {
                     "action": next(
@@ -961,13 +830,14 @@ if __name__ == "__main__":
                 }
                 for t in all_tickers
             }
-            session_id = db.save_supervisor_session(
-                portfolio_amount=cash,
-                holdings=holdings,
-                watchlist=watchlist,
-                expert_outputs=expert_outputs,
-                supervisor_decisions=supervisor_decisions,
-            )
+
+            # Use update_supervisor_session from database
+            if db:
+                db.update_supervisor_session(
+                    session_id=session_id,
+                    expert_outputs=expert_outputs,
+                    supervisor_decisions=supervisor_decisions,
+                )
             print(f"\n✅ Analysis saved to Supabase (Session ID: {session_id})")
     else:
         print("No tickers provided.")

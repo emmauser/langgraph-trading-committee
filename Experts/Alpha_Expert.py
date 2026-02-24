@@ -4,13 +4,41 @@ import numpy as np
 import yfinance as yf
 import pandas_ta as ta
 from perplexipy import PerplexityClient
+import os
 
 # Perplexity Key
 key = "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"
 client = PerplexityClient(key=key)
 
+# Database client
+_db = None
 
-def get_alpha_analysis(tickers, days_horizon=5):
+
+def get_db():
+    """Lazy load database connection"""
+    global _db
+    if _db is None:
+        from Supabase.supabase_integration import TradingDatabase
+
+        supabase_url = os.getenv("SUPABASE_URL")
+        supabase_key = os.getenv("SUPABASE_KEY")
+        if supabase_url and supabase_key:
+            _db = TradingDatabase(supabase_url, supabase_key)
+    return _db
+
+
+def save_alpha_to_db(session_id, ticker, alpha_factors):
+    """Save alpha data to database"""
+    db = get_db()
+    if db:
+        db.save_alpha_data(
+            session_id=session_id,
+            ticker=ticker,
+            alpha_factors=alpha_factors,
+        )
+
+
+def get_alpha_analysis(tickers, days_horizon=5, session_id=None):
     """Calculates 10 Quantitative Alpha Factors and generates a prediction."""
 
     if isinstance(tickers, str):
@@ -46,9 +74,13 @@ def get_alpha_analysis(tickers, days_horizon=5):
             try:
                 mom_period = 252
                 if len(df) >= mom_period:
-                    momentum = (df['Close'].iloc[-1] / df['Close'].iloc[-mom_period]) - 1
+                    momentum = (
+                        df["Close"].iloc[-1] / df["Close"].iloc[-mom_period]
+                    ) - 1
                 else:
-                    momentum = (df['Close'].iloc[-1] / df['Close'].iloc[0]) - 1  # Fallback
+                    momentum = (
+                        df["Close"].iloc[-1] / df["Close"].iloc[0]
+                    ) - 1  # Fallback
             except:
                 momentum = 0.0
 
@@ -67,7 +99,7 @@ def get_alpha_analysis(tickers, days_horizon=5):
             quality = info.get("returnOnEquity", 0.0)
 
             # D. Volatility (Annualized Std Dev)
-            returns = df['Close'].pct_change().dropna()
+            returns = df["Close"].pct_change().dropna()
             volatility = returns.std() * np.sqrt(252)
 
             # E. Size (Log Market Cap)
@@ -84,17 +116,17 @@ def get_alpha_analysis(tickers, days_horizon=5):
             if div_yield > 1.0:
                 div_yield = div_yield / 100.0
 
-
-            if div_yield is None: div_yield = 0.0
+            if div_yield is None:
+                div_yield = 0.0
 
             # H. Liquidity (Avg Dollar Volume)
-            avg_vol = df['Volume'].tail(30).mean()
-            avg_price = df['Close'].tail(30).mean()
+            avg_vol = df["Volume"].tail(30).mean()
+            avg_price = df["Close"].tail(30).mean()
             liquidity = avg_vol * avg_price
 
             # I. Earnings Revision (Target Price vs Current)
             target_mean = info.get("targetMeanPrice", np.nan)
-            current_price = df['Close'].iloc[-1]
+            current_price = df["Close"].iloc[-1]
             if target_mean and not np.isnan(target_mean):
                 earnings_revision = (target_mean / current_price) - 1
             else:
@@ -104,14 +136,50 @@ def get_alpha_analysis(tickers, days_horizon=5):
             beta = info.get("beta", 1.0)  # Default to 1.0 (market beta) if missing
 
             # Calculate RSI/MACD just for extra context (optional, but good to keep)
-            close_series = df['Close']
+            close_series = df["Close"]
             rsi_series = ta.rsi(close_series, length=14)
             sma_series = ta.sma(close_series, length=50)
-            
-            rsi = rsi_series.iloc[-1] if rsi_series is not None and not rsi_series.isna().iloc[-1] else 50
-            sma_50 = sma_series.iloc[-1] if len(df) > 50 and sma_series is not None and not sma_series.isna().iloc[-1] else current_price
+
+            rsi = (
+                rsi_series.iloc[-1]
+                if rsi_series is not None and not rsi_series.isna().iloc[-1]
+                else 50
+            )
+            sma_50 = (
+                sma_series.iloc[-1]
+                if len(df) > 50
+                and sma_series is not None
+                and not sma_series.isna().iloc[-1]
+                else current_price
+            )
 
             # --- 3. CONSTRUCT AI PROMPT ---
+
+            # Build alpha factors dict for database
+            alpha_factors = {
+                "momentum": {"1y": float(momentum)},
+                "technical": {"rsi_14": float(rsi), "sma_50": float(sma_50)},
+                "fundamentals": {
+                    "pe_ratio": float(pe) if pe and not np.isnan(pe) else None,
+                    "pb_ratio": float(pb) if pb and not np.isnan(pb) else None,
+                    "roe": float(quality),
+                    "growth": float(growth),
+                },
+                "volume": {"liquidity": float(liquidity)},
+                "metadata": {
+                    "current_price": float(current_price),
+                    "beta": float(beta),
+                    "volatility": float(volatility),
+                },
+            }
+
+            # Save to database
+            if session_id:
+                save_alpha_to_db(
+                    session_id=session_id,
+                    ticker=ticker,
+                    alpha_factors=alpha_factors,
+                )
 
             prompt = f"""
             You are a Quantitative Alpha Expert.

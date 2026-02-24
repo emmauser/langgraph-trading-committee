@@ -4,14 +4,45 @@ import time
 from google import genai
 import yfinance as yf
 from perplexipy import PerplexityClient
+import os
 
 # client = genai.Client(api_key="AIzaSyC1UTyjLKEuKQRfHvY2io_1z02MIpQBRww")
 
 # Perplexity Key
 key = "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"
-client = PerplexityClient(key = key)
+client = PerplexityClient(key=key)
 
-def get_market_analysis(tickers, days_horizon=5):
+# Database client
+_db = None
+
+
+def get_db():
+    """Lazy load database connection"""
+    global _db
+    if _db is None:
+        from Supabase.supabase_integration import TradingDatabase
+
+        supabase_url = os.getenv("SUPABASE_URL")
+        supabase_key = os.getenv("SUPABASE_KEY")
+        if supabase_url and supabase_key:
+            _db = TradingDatabase(supabase_url, supabase_key)
+    return _db
+
+
+def save_market_to_db(session_id, ticker, price_history, trend, volatility):
+    """Save market data to database"""
+    db = get_db()
+    if db:
+        db.save_market_data(
+            session_id=session_id,
+            ticker=ticker,
+            price_history=price_history,
+            trend=trend,
+            volatility=volatility,
+        )
+
+
+def get_market_analysis(tickers, days_horizon=5, session_id=None):
     # Ensure tickers is always a list
     if isinstance(tickers, str):
         tickers = [tickers]
@@ -36,8 +67,34 @@ def get_market_analysis(tickers, days_horizon=5):
         """
             continue
 
-        trend = "Upward" if hist['Close'].iloc[-1] > hist['Close'].iloc[0] else "Downward"
-        volatility = hist['Close'].pct_change().std()
+        trend = (
+            "Upward" if hist["Close"].iloc[-1] > hist["Close"].iloc[0] else "Downward"
+        )
+        volatility = hist["Close"].pct_change().std()
+
+        # Prepare price history for database
+        price_history = []
+        for idx, row in hist.iterrows():
+            price_history.append(
+                {
+                    "date": idx.isoformat(),
+                    "open": float(row["Open"]),
+                    "high": float(row["High"]),
+                    "low": float(row["Low"]),
+                    "close": float(row["Close"]),
+                    "volume": int(row["Volume"]),
+                }
+            )
+
+        # Save to database
+        if session_id:
+            save_market_to_db(
+                session_id=session_id,
+                ticker=ticker,
+                price_history=price_history,
+                trend=trend.lower(),
+                volatility=float(volatility),
+            )
 
         prompt = f"""
         You are a Market Structure Analyst.

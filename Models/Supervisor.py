@@ -8,18 +8,51 @@ import os
 # yfinance uses a local SQLite database for caching. When running in parallel threads,
 # this often causes "sqlite3.OperationalError: database is locked".
 # We disable the cache to ensure thread safety.
-os.environ['YFINANCE_CACHE_DIR'] = "/tmp/yfinance_cache_null"
+os.environ["YFINANCE_CACHE_DIR"] = "/tmp/yfinance_cache_null"
 
 from perplexipy import PerplexityClient
+
 # Import your existing experts
-from News_Expert import get_news_analysis
-from Market_Expert import get_market_analysis
-from Alpha_Expert import get_alpha_analysis
-from Fundemental_Expert import get_fundamental_analysis
+from Experts.News_Expert import get_news_analysis
+from Experts.Market_Expert import get_market_analysis
+from Experts.Alpha_Expert import get_alpha_analysis
+from Experts.Fundemental_Expert import get_fundamental_analysis
 
 # Perplexity Key
 key = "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"
 client = PerplexityClient(key=key)
+
+# Database client
+_db = None
+
+
+def get_db():
+    """Lazy load database connection"""
+    global _db
+    if _db is None:
+        from Supabase.supabase_integration import TradingDatabase
+
+        supabase_url = os.getenv("SUPABASE_URL")
+        supabase_key = os.getenv("SUPABASE_KEY")
+        if supabase_url and supabase_key:
+            _db = TradingDatabase(supabase_url, supabase_key)
+    return _db
+
+
+def save_supervisor_session(
+    portfolio_amount, holdings, watchlist, expert_outputs, supervisor_decisions
+):
+    """Save supervisor session to database"""
+    db = get_db()
+    if db:
+        return db.save_supervisor_session(
+            portfolio_amount=portfolio_amount,
+            holdings=holdings,
+            watchlist=watchlist,
+            expert_outputs=expert_outputs,
+            supervisor_decisions=supervisor_decisions,
+        )
+    return None
 
 
 def run_expert_task(expert_func, ticker, days_horizon):
@@ -42,10 +75,18 @@ def get_single_ticker_intelligence(ticker, days_horizon):
 
     # We use a thread pool to run the 4 experts at once
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-        future_news = executor.submit(run_expert_task, get_news_analysis, ticker, days_horizon)
-        future_market = executor.submit(run_expert_task, get_market_analysis, ticker, days_horizon)
-        future_alpha = executor.submit(run_expert_task, get_alpha_analysis, ticker, days_horizon)
-        future_fund = executor.submit(run_expert_task, get_fundamental_analysis, ticker, days_horizon)
+        future_news = executor.submit(
+            run_expert_task, get_news_analysis, ticker, days_horizon
+        )
+        future_market = executor.submit(
+            run_expert_task, get_market_analysis, ticker, days_horizon
+        )
+        future_alpha = executor.submit(
+            run_expert_task, get_alpha_analysis, ticker, days_horizon
+        )
+        future_fund = executor.submit(
+            run_expert_task, get_fundamental_analysis, ticker, days_horizon
+        )
 
         # Wait for results
         news = future_news.result()
@@ -174,7 +215,9 @@ if __name__ == "__main__":
     print("=== AI PORTFOLIO MANAGER V3 (Parallel & Robust) ===")
 
     # 1. Get User Holdings
-    print("Enter your current portfolio (format: Ticker:Qty,Ticker:Qty). Press Enter if empty.")
+    print(
+        "Enter your current portfolio (format: Ticker:Qty,Ticker:Qty). Press Enter if empty."
+    )
     holdings_input = input("Holdings: ").upper().strip()
 
     current_holdings = {}
@@ -192,7 +235,9 @@ if __name__ == "__main__":
     # 3. Get Watchlist
     print("Enter stocks you are interested in buying (comma separated).")
     watchlist_input = input("Watchlist: ").upper().strip()
-    watchlist = [x.strip() for x in watchlist_input.split(",")] if watchlist_input else []
+    watchlist = (
+        [x.strip() for x in watchlist_input.split(",")] if watchlist_input else []
+    )
 
     # 4. Run
     days = 5  # default

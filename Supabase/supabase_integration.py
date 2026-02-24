@@ -185,6 +185,27 @@ class TradingDatabase:
             print(f"❌ Error fetching sessions: {e}")
             return []
 
+    def update_supervisor_session(
+        self,
+        session_id: str,
+        expert_outputs: Dict[str, Dict[str, str]],
+        supervisor_decisions: Dict[str, Dict],
+    ):
+        """Update an existing supervisor session with expert outputs and decisions"""
+        try:
+            update_data = {
+                "expert_outputs": json.dumps(expert_outputs),
+                "supervisor_decisions": json.dumps(supervisor_decisions),
+            }
+            self.supabase.table("supervisor_sessions").update(update_data).eq(
+                "id", session_id
+            ).execute()
+            print(f"✅ Supervisor session updated: {session_id}")
+            return True
+        except Exception as e:
+            print(f"❌ Error updating supervisor session: {e}")
+            return False
+
 
 # ==================== DATABASE SCHEMA ====================
 
