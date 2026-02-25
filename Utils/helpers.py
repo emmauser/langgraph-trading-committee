@@ -264,7 +264,7 @@ def get_system_status():
         pass
     
     try:
-        import perplexipy
+        import perplexity
         status['data_sources'].append('Perplexity AI')
     except ImportError:
         pass
@@ -283,8 +283,6 @@ def get_system_status():
 
 
 
-from perplexipy import PerplexityClient
+from perplexity import Perplexity
 
-client = PerplexityClient()
-
-client.
+client = Perplexity()

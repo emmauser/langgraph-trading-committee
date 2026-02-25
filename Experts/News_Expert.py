@@ -185,12 +185,11 @@
 # v2.2 - DuckDuckGo Only
 from ddgs import DDGS
 import os
-from perplexipy import PerplexityClient
+from perplexity import Perplexity
 from Config.settings import PERPLEXITY_API_KEY
 
 # Perplexity Key
-key = PERPLEXITY_API_KEY
-client = PerplexityClient(key=PERPLEXITY_API_KEY)
+client = Perplexity()
 
 # Database client
 _db = None
@@ -302,11 +301,11 @@ def get_news_analysis(tickers, days_horizon=5, session_id=None):
     {all_news}
     """
 
-    response = client.query(
-        prompt
+    response = client.chat.completions.create(
+        model="sonar", messages=[{"role": "user", "content": prompt}]
     )
 
-    return response.strip()
+    return response.choices[0].message.content.strip()
 
 
 if __name__ == "__main__":

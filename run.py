@@ -229,9 +229,9 @@ def extract_signals_from_results(expert_outputs, debug: bool = True):
 def get_llm_reasoning(ticker, analysis_results):
     """Generates a 1-sentence summary of WHY the decision was made."""
     try:
-        from perplexipy import PerplexityClient
+        from perplexity import Perplexity
 
-        client = PerplexityClient(key=PERPLEXITY_API_KEY)
+        client = Perplexity()
 
         context = ""
         for expert, text in analysis_results.items():
@@ -246,8 +246,10 @@ def get_llm_reasoning(ticker, analysis_results):
             f"Mention the key conflict or agreement. Max 20 words."
         )
 
-        response = client.query(prompt)
-        return response.strip().replace('"', "")
+        response = client.chat.completions.create(
+            model="sonar", messages=[{"role": "user", "content": prompt}]
+        )
+        return response.choices[0].message.content.strip().replace('"', "")
 
     except Exception as e:
         return f"Consensus based on technical and fundamental alignment."
@@ -438,7 +440,10 @@ if __name__ == "__main__":
             - Place les actifs de la liste 'Watchlist' UNIQUEMENT dans 'watchlist_decisions'.
             - Utilise les quantités fournies dans les 'Recommandations calculées'.
             """
-            pdf_response = client.query(prompt_pdf)
+            pdf_response = client.chat.completions.create(
+                model="sonar", messages=[{"role": "user", "content": prompt_pdf}]
+            )
+            pdf_response = pdf_response.choices[0].message.content
 
             # Nettoyage robuste
             clean_json = pdf_response.strip()
