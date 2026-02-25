@@ -23,6 +23,7 @@ from Config.settings import PERPLEXITY_API_KEY
 
 db = None
 
+
 # --- 0. DEBUG MODES ---
 def get_debug_modes():
     print("\nDo you want to enable debug modes? (y/n)")
@@ -55,6 +56,7 @@ def get_debug_modes():
         return [news_expert, market_expert, fundamental_expert, alpha_expert]
     else:
         return [False, False, False, False]
+
 
 # --- 1. SETUP & INPUTS ---
 def get_holdings():
@@ -119,7 +121,9 @@ def get_current_prices(tickers):
 
 
 # --- 2. ANALYSIS ENGINE WITH SUPABASE LOGGING ---
-def analyze_ticker(ticker, horizon, session_id=None, unused_experts=[False, False, False, False]):
+def analyze_ticker(
+    ticker, horizon, session_id=None, unused_experts=[False, False, False, False]
+):
     print(f"\n🔍 Analyzing {ticker}...")
     results = {}
     expert_predictions = {}
@@ -128,41 +132,53 @@ def analyze_ticker(ticker, horizon, session_id=None, unused_experts=[False, Fals
         try:
             print("   📰 Getting news...")
             from Experts.News_Expert import get_news_analysis
+
             news_result = str(get_news_analysis([ticker], horizon))
             results["news"] = news_result
             parsed = parse_expert_output(news_result, ticker)
-            if parsed: expert_predictions["news"] = parsed
-        except Exception as e: results["news"] = f"Error: {e}"
+            if parsed:
+                expert_predictions["news"] = parsed
+        except Exception as e:
+            results["news"] = f"Error: {e}"
 
     if not unused_experts[1]:
         try:
             print("   📈 Getting market data...")
             from Experts.Market_Expert import get_market_analysis
+
             market_result = str(get_market_analysis([ticker], horizon))
             results["market"] = market_result
             parsed = parse_expert_output(market_result, ticker)
-            if parsed: expert_predictions["market"] = parsed
-        except Exception as e: results["market"] = f"Error: {e}"
+            if parsed:
+                expert_predictions["market"] = parsed
+        except Exception as e:
+            results["market"] = f"Error: {e}"
 
     if not unused_experts[2]:
         try:
             print("   💰 Getting fundamentals...")
             from Experts.Fundemental_Expert import get_fundamental_analysis
+
             fund_result = str(get_fundamental_analysis([ticker], horizon))
             results["fundamental"] = fund_result
             parsed = parse_expert_output(fund_result, ticker)
-            if parsed: expert_predictions["fundamental"] = parsed
-        except Exception as e: results["fundamental"] = f"Error: {e}"
+            if parsed:
+                expert_predictions["fundamental"] = parsed
+        except Exception as e:
+            results["fundamental"] = f"Error: {e}"
 
     if not unused_experts[3]:
         try:
             print("   🧠 Getting enhanced alpha...")
             from Experts.Alpha_Expert import get_alpha_analysis
+
             alpha_result = str(get_alpha_analysis([ticker], horizon))
             results["alpha_enhanced"] = alpha_result
             parsed = parse_expert_output(alpha_result, ticker)
-            if parsed: expert_predictions["alpha"] = parsed
-        except Exception as e: results["alpha_enhanced"] = f"Error: {e}"
+            if parsed:
+                expert_predictions["alpha"] = parsed
+        except Exception as e:
+            results["alpha_enhanced"] = f"Error: {e}"
 
     print(f"   ✅ {ticker} analysis complete")
     results["expert_predictions"] = expert_predictions
@@ -171,61 +187,79 @@ def analyze_ticker(ticker, horizon, session_id=None, unused_experts=[False, Fals
 
 def parse_expert_output(text, ticker):
     try:
-        pred_match = re.search(
-            r"Prediction:\s*\[?(Rise|Fall|Neutral|Bullish|Bearish|Up|Down|Flat)]?",
-            text,
-            re.IGNORECASE,
-        )
-        prediction_raw = pred_match.group(1).lower() if pred_match else "neutral"
+        direction = "flat"
+        confidence = 0.5
 
-        direction_map = {
-            "rise": "up",
-            "bullish": "up",
-            "up": "up",
-            "fall": "down",
-            "bearish": "down",
-            "down": "down",
-            "neutral": "flat",
-            "flat": "flat",
-        }
-        direction = direction_map.get(prediction_raw, "flat")
+        text_lower = text.lower() if text else ""
 
-        conf_match = re.search(r"Confidence:\s*\[?(\d+(?:\.\d+)?)%?\]?", text)
-        if conf_match:
-            confidence = float(conf_match.group(1))
-            if "%" in conf_match.group(0):
-                confidence = confidence / 100.0
-        else:
-            confidence = 0.5
+        pred_patterns = [
+            r"prediction:\s*\[?(rise|fall|neutral|bullish|bearish|up|down|flat)\]?",
+            r"overall bias:\s*\[?(bullish|bearish|neutral)\]?",
+            r"sentiment:\s*\[?(bullish|bearish|neutral)\]?",
+            r"recommendation:\s*\[?(buy|sell|hold|bullish|bearish|neutral)\]?",
+        ]
 
-        confidence = max(0.0, min(1.0, confidence))
+        for pattern in pred_patterns:
+            pred_match = re.search(pattern, text_lower)
+            if pred_match:
+                pred_raw = pred_match.group(1).lower()
+                direction_map = {
+                    "rise": "up",
+                    "bullish": "up",
+                    "up": "up",
+                    "buy": "up",
+                    "fall": "down",
+                    "bearish": "down",
+                    "down": "down",
+                    "sell": "down",
+                    "neutral": "flat",
+                    "flat": "flat",
+                    "hold": "flat",
+                }
+                direction = direction_map.get(pred_raw, "flat")
+                break
+
+        conf_patterns = [
+            r"confidence:\s*\[?(\d+(?:\.\d+)?)\s*%?\]?",
+            r"confidence level:\s*\[?(\d+(?:\.\d+)?)\s*%?\]?",
+            r"conf:\s*\[?(\d+(?:\.\d+)?)\s*%?\]?",
+        ]
+
+        for pattern in conf_patterns:
+            conf_match = re.search(pattern, text_lower)
+            if conf_match:
+                confidence = float(conf_match.group(1))
+                if confidence > 1:
+                    confidence = confidence / 100.0
+                break
+
+        confidence = max(0.2, min(1.0, confidence))
 
         return {"direction": direction, "confidence": confidence}
-    except:
+    except Exception as e:
         return {"direction": "flat", "confidence": 0.5}
 
 
 def extract_signals_from_results(expert_outputs, debug: bool = True):
-    print(
-        "\n🧠 Extracting signals from expert outputs (Stacking Ensemble - TEST MODE)..."
-    )
+    print("\n🧠 Extracting signals from expert outputs (Stacking Ensemble v2)...")
 
     from Utils.ensemble_weights import ensemble_weights
 
     signals = {}
     for ticker, predictions in expert_outputs.items():
         if debug:
-            print(f"\n   === DEBUG: {ticker} ===")
+            print(f"\n   === {ticker} Expert Inputs ===")
             for expert, data in predictions.items():
+                conf = data.get("confidence", 0)
+                if conf > 1:
+                    conf = conf / 100.0
                 print(
-                    f"      {expert}: direction={data.get('direction')}, confidence={data.get('confidence')}"
+                    f"      {expert:15}: dir={data.get('direction'):5}, conf={conf:.2f}"
                 )
 
         result = ensemble_weights.stacking_ensemble(
             expert_outputs=predictions,
             ticker=ticker,
-            boost_factor=2.0,
-            use_equal_weights=True,
         )
 
         signals[ticker] = {
@@ -240,9 +274,9 @@ def extract_signals_from_results(expert_outputs, debug: bool = True):
         }
 
         print(
-            f"   📊 {ticker}: {result['final_direction']} "
-            f"(conf: {result['confidence']:.2f}, score: {result['weighted_score']:.2f}, "
-            f"disagreement: {result['disagreement_score']:.2f})"
+            f"   📊 {ticker}: {result['final_direction']:5} "
+            f"(conf: {result['confidence']:5.1f}%, score: {result['weighted_score']:5.2f}, "
+            f"disagree: {result['disagreement_score']:.2f})"
         )
         if result.get("override_applied"):
             print(f"      ⚠️ Override: {result.get('override_reason')}")
@@ -285,9 +319,8 @@ def generate_recommendations(signals, holdings, cash, watchlist, prices):
     recommendations = []
     all_tickers = list(holdings.keys()) + watchlist
 
-    BUY_THRESHOLD = 0.1
-    SELL_THRESHOLD = -0.1
-    HOLD_CONFIDENCE = 0.3
+    BUY_THRESHOLD = 30
+    SELL_THRESHOLD = 30
 
     for ticker in all_tickers:
         if ticker not in signals:
@@ -312,38 +345,48 @@ def generate_recommendations(signals, holdings, cash, watchlist, prices):
 
         if ticker in holdings:
             rec["quantity"] = holdings[ticker]
-            if direction == "down" and conf > 0.4:
+            if direction == "down" and conf >= SELL_THRESHOLD:
                 rec["action"], rec["priority"] = "SELL", "HIGH"
                 rec["reasoning"] = (
-                    f"SELL signal: direction={direction}, conf={conf:.2f}, score={score:.2f}"
+                    f"SELL: negative momentum ({direction}) with confidence {conf:.1f}%"
                 )
-            elif direction == "up" and conf > 0.5:
-                rec["action"], rec["priority"] = "BUY_MORE", "MEDIUM"
+            elif direction == "up" and conf >= BUY_THRESHOLD:
+                rec["action"], rec["priority"] = "BUY", "HIGH"
                 rec["reasoning"] = (
-                    f"BUY signal: direction={direction}, conf={conf:.2f}, score={score:.2f}"
+                    f"BUY: positive momentum ({direction}) with confidence {conf:.1f}%"
+                )
+            elif direction == "flat" or conf < SELL_THRESHOLD:
+                rec["action"], rec["priority"] = "HOLD", "LOW"
+                rec["reasoning"] = (
+                    f"HOLD: {direction} direction, confidence {conf:.1f}%"
                 )
         elif ticker in watchlist:
-            if direction == "down":
+            if direction == "down" and conf >= SELL_THRESHOLD:
                 rec["action"], rec["priority"] = "NOT_BUY", "HIGH"
                 rec["reasoning"] = (
-                    f"Not buying: direction={direction} (negative momentum)"
+                    f"NOT_BUY: negative momentum ({direction}) with confidence {conf:.1f}%"
                 )
-            elif direction == "up" and conf > 0.35:
+            elif direction == "up" and conf >= BUY_THRESHOLD:
                 rec["action"], rec["priority"] = "BUY", "HIGH"
-                alloc = min(cash * 0.25, 3000)
+                alloc = min(cash * 0.30, 5000)
                 price = prices.get(ticker, 1) or 1
                 rec["quantity"] = round(alloc / price, 2)
                 rec["reasoning"] = (
-                    f"BUY signal: direction={direction}, conf={conf:.2f}, score={score:.2f}"
+                    f"BUY: positive momentum ({direction}) with confidence {conf:.1f}%"
+                )
+            elif direction == "flat" or conf < BUY_THRESHOLD:
+                rec["action"], rec["priority"] = "WATCH", "MEDIUM"
+                rec["reasoning"] = (
+                    f"WATCH: {direction} direction, confidence {conf:.1f}%"
                 )
             else:
                 rec["action"], rec["priority"] = "NOT_BUY", "LOW"
                 rec["reasoning"] = (
-                    f"Not buying: direction={direction}, conf={conf:.2f}, score={score:.2f}"
+                    f"Not buying: {direction} direction, confidence {conf:.1f}%"
                 )
 
         print(
-            f"   🎯 {ticker}: {rec['action']} | dir={direction} | conf={conf:.2f} | score={score:.2f} | disagree={disagreement:.2f}"
+            f"   🎯 {ticker}: {rec['action']:10} | dir={direction:5} | conf={conf:5.1f}% | score={score:5.2f} | disagree={disagreement:.2f}"
         )
 
         recommendations.append(rec)
@@ -359,7 +402,7 @@ def display_results(recommendations, portfolio_value, cash, count, start_time):
     print(f"💰 Net Worth: ${total_net:,.2f} (Cash: ${cash:,.2f})")
     print("-" * 40)
     for i, r in enumerate(recommendations, 1):
-        conf_pct = r["confidence"] * 100
+        conf_pct = r["confidence"]
         print(
             f"{i}. {r['action']} {r['ticker']} | Qty: {r['quantity']} | Conf: {conf_pct:.1f}%"
         )
