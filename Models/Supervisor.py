@@ -1,6 +1,3 @@
-# Models/Supervisor.py
-import time
-import json
 import concurrent.futures
 import os
 from datetime import datetime
@@ -9,7 +6,7 @@ from fpdf import FPDF
 # --- CORRECTIF CRITIQUE POUR L'EXÉCUTION PARALLÈLE ---
 os.environ["YFINANCE_CACHE_DIR"] = "/tmp/yfinance_cache_null"
 
-from perplexipy import PerplexityClient
+from perplexity import Perplexity
 from Config.settings import PERPLEXITY_API_KEY
 
 from Experts.News_Expert import get_news_analysis
@@ -18,17 +15,18 @@ from Experts.Alpha_Expert import get_alpha_analysis
 from Experts.Fundemental_Expert import get_fundamental_analysis
 
 # Perplexity Key
-key = PERPLEXITY_API_KEY
-client = PerplexityClient(key=key)
+client = Perplexity()
 
 # --- LOGIQUE BASE DE DONNÉES (SUPABASE) ---
 _db = None
+
 
 def get_db():
     global _db
     if _db is None:
         try:
             from Supabase.supabase_integration import TradingDatabase
+
             supabase_url = os.getenv("SUPABASE_URL")
             supabase_key = os.getenv("SUPABASE_KEY")
             if supabase_url and supabase_key:
@@ -37,7 +35,10 @@ def get_db():
             print("⚠️ Module Supabase non trouvé.")
     return _db
 
-def save_supervisor_session(portfolio_amount, holdings, watchlist, expert_outputs, supervisor_decisions):
+
+def save_supervisor_session(
+    portfolio_amount, holdings, watchlist, expert_outputs, supervisor_decisions
+):
     db = get_db()
     if db:
         try:
@@ -52,33 +53,37 @@ def save_supervisor_session(portfolio_amount, holdings, watchlist, expert_output
             print(f"❌ Erreur lors de la sauvegarde Supabase : {e}")
     return None
 
+
 # --- GÉNÉRATION PDF UNIQUE (VUE UTILISATEUR SÉPARÉE) ---
 class PDFReport(FPDF):
     def header(self):
-        self.set_font('Arial', 'B', 15)
-        self.cell(0, 10, 'BILAN DE RICHESSE IA', 0, 1, 'C')
-        self.set_font('Arial', 'I', 9)
-        self.cell(0, 10, f'Généré le: {datetime.now().strftime("%d/%m/%Y %H:%M")}', 0, 1, 'C')
+        self.set_font("Arial", "B", 15)
+        self.cell(0, 10, "BILAN DE RICHESSE IA", 0, 1, "C")
+        self.set_font("Arial", "I", 9)
+        self.cell(
+            0, 10, f"Généré le: {datetime.now().strftime('%d/%m/%Y %H:%M')}", 0, 1, "C"
+        )
         self.line(10, 28, 200, 28)
         self.ln(10)
 
     def chapter_title(self, title):
-        self.set_font('Arial', 'B', 11)
+        self.set_font("Arial", "B", 11)
         self.set_fill_color(240, 240, 240)
-        self.cell(0, 8, f" {title}", 0, 1, 'L', 1)
+        self.cell(0, 8, f" {title}", 0, 1, "L", 1)
         self.ln(3)
 
     def create_table(self, header, data, col_widths):
-        self.set_font('Arial', 'B', 9)
+        self.set_font("Arial", "B", 9)
         for i, h in enumerate(header):
-            self.cell(col_widths[i], 8, h, 1, 0, 'C')
+            self.cell(col_widths[i], 8, h, 1, 0, "C")
         self.ln()
-        self.set_font('Arial', '', 8)
+        self.set_font("Arial", "", 8)
         for row in data:
             for i, datum in enumerate(row):
-                self.cell(col_widths[i], 8, str(datum), 1, 0, 'C')
+                self.cell(col_widths[i], 8, str(datum), 1, 0, "C")
             self.ln()
         self.ln(5)
+
 
 def generate_user_report(current_holdings, data_llm, cash_initial, prices):
     timestamp = datetime.now().strftime("%Y%m%d_%H%M")
@@ -86,25 +91,25 @@ def generate_user_report(current_holdings, data_llm, cash_initial, prices):
 
     pdf = PDFReport()
     pdf.add_page()
-    
+
     # 1. VALORISATION (Richesse)
     pdf.chapter_title("1. ÉTAT DE LA RICHESSE ACTUELLE")
     header = ["Ticker", "Qte", "Prix ($)", "Valeur ($)", "Date Info"]
     data_table = []
     total_assets = 0
-    
+
     for t, q in current_holdings.items():
         p = prices.get(t, 0)
         v = p * q
         total_assets += v
         data_table.append([t, q, f"{p:.2f}", f"{v:.2f}", date_valeur])
-    
+
     data_table.append(["CASH DISPONIBLE", "-", "-", f"{cash_initial:.2f}", date_valeur])
     pdf.create_table(header, data_table, [35, 20, 35, 45, 45])
-    
+
     richesse_initiale = total_assets + cash_initial
-    pdf.set_font('Arial', 'B', 10)
-    pdf.cell(0, 10, f"RICHESSE TOTALE INITIALE : ${richesse_initiale:.2f}", 0, 1, 'R')
+    pdf.set_font("Arial", "B", 10)
+    pdf.cell(0, 10, f"RICHESSE TOTALE INITIALE : ${richesse_initiale:.2f}", 0, 1, "R")
     pdf.ln(5)
 
     cash_apres = cash_initial
@@ -112,74 +117,112 @@ def generate_user_report(current_holdings, data_llm, cash_initial, prices):
 
     # 2. ANALYSE DU PORTEFEUILLE ACTUEL
     pdf.chapter_title("2. ANALYSE DU PORTEFEUILLE ACTUEL")
-    pdf.set_font('Arial', '', 10)
-    pdf.multi_cell(0, 6, data_llm.get("portfolio_health", "Aucune analyse disponible.").encode('latin-1', 'replace').decode('latin-1'))
+    pdf.set_font("Arial", "", 10)
+    pdf.multi_cell(
+        0,
+        6,
+        data_llm.get("portfolio_health", "Aucune analyse disponible.")
+        .encode("latin-1", "replace")
+        .decode("latin-1"),
+    )
     pdf.ln(5)
 
     data_dec_holdings = []
     for d in data_llm.get("holdings_decisions", []):
-        action = str(d.get('action', 'HOLD')).upper()
-        qty = float(d.get('quantity', 0))
-        price = float(d.get('price', 0))
-        
+        action = str(d.get("action", "HOLD")).upper()
+        qty = float(d.get("quantity", 0))
+        price = float(d.get("price", 0))
+
         if "ACHET" in action or "BUY" in action:
-            cash_apres -= (qty * price)
+            cash_apres -= qty * price
             display_action = "ACHAT"
         elif "VEND" in action or "SELL" in action:
-            cash_apres += (qty * price)
+            cash_apres += qty * price
             display_action = "VENTE"
         else:
             display_action = "CONSERVER"
-            
-        data_dec_holdings.append([d.get('ticker', ''), display_action, d.get('prediction_trend', 'N/A'), str(qty), f"{price:.2f}"])
-        
+
+        data_dec_holdings.append(
+            [
+                d.get("ticker", ""),
+                display_action,
+                d.get("prediction_trend", "N/A"),
+                str(qty),
+                f"{price:.2f}",
+            ]
+        )
+
     if data_dec_holdings:
         pdf.create_table(header_dec, data_dec_holdings, [35, 35, 35, 35, 40])
     else:
-        pdf.set_font('Arial', 'I', 9)
+        pdf.set_font("Arial", "I", 9)
         pdf.cell(0, 10, "Aucun actif dans le portefeuille principal.", 0, 1)
         pdf.ln(2)
 
     # 3. ANALYSE DE LA WATCHLIST
     pdf.chapter_title("3. OPPORTUNITÉS DE LA WATCHLIST")
-    pdf.set_font('Arial', '', 10)
-    pdf.multi_cell(0, 6, data_llm.get("watchlist_analysis", "Aucune analyse disponible.").encode('latin-1', 'replace').decode('latin-1'))
+    pdf.set_font("Arial", "", 10)
+    pdf.multi_cell(
+        0,
+        6,
+        data_llm.get("watchlist_analysis", "Aucune analyse disponible.")
+        .encode("latin-1", "replace")
+        .decode("latin-1"),
+    )
     pdf.ln(5)
 
     data_dec_watchlist = []
     for d in data_llm.get("watchlist_decisions", []):
-        action = str(d.get('action', 'WATCH')).upper()
-        qty = float(d.get('quantity', 0))
-        price = float(d.get('price', 0))
-        
+        action = str(d.get("action", "WATCH")).upper()
+        qty = float(d.get("quantity", 0))
+        price = float(d.get("price", 0))
+
         if "ACHET" in action or "BUY" in action:
-            cash_apres -= (qty * price)
+            cash_apres -= qty * price
             display_action = "ACHAT"
         else:
             display_action = "OBSERVER"
-            
-        data_dec_watchlist.append([d.get('ticker', ''), display_action, d.get('prediction_trend', 'N/A'), str(qty), f"{price:.2f}"])
-        
+
+        data_dec_watchlist.append(
+            [
+                d.get("ticker", ""),
+                display_action,
+                d.get("prediction_trend", "N/A"),
+                str(qty),
+                f"{price:.2f}",
+            ]
+        )
+
     if data_dec_watchlist:
         pdf.create_table(header_dec, data_dec_watchlist, [35, 35, 35, 35, 40])
     else:
-        pdf.set_font('Arial', 'I', 9)
+        pdf.set_font("Arial", "I", 9)
         pdf.cell(0, 10, "Aucun actif dans la watchlist.", 0, 1)
         pdf.ln(2)
 
     # 4. SYNTHÈSE AVANT / APRÈS EXÉCUTION
     pdf.chapter_title("4. SYNTHÈSE AVANT / APRES EXECUTION")
-    
-    richesse_apres = richesse_initiale 
+
+    richesse_apres = richesse_initiale
     delta_richesse = richesse_apres - richesse_initiale
     delta_cash = cash_apres - cash_initial
-    
+
     header_synth = ["Indicateur", "Avant Execution", "Apres Execution", "Delta"]
     data_synth = [
-        ["Total Richesse ($)", f"{richesse_initiale:.2f}", f"{richesse_apres:.2f}", f"{delta_richesse:.2f}"],
-        ["Cash Disponible ($)", f"{cash_initial:.2f}", f"{cash_apres:.2f}", f"{delta_cash:+.2f}"] 
+        [
+            "Total Richesse ($)",
+            f"{richesse_initiale:.2f}",
+            f"{richesse_apres:.2f}",
+            f"{delta_richesse:.2f}",
+        ],
+        [
+            "Cash Disponible ($)",
+            f"{cash_initial:.2f}",
+            f"{cash_apres:.2f}",
+            f"{delta_cash:+.2f}",
+        ],
     ]
-    
+
     pdf.create_table(header_synth, data_synth, [55, 45, 45, 35])
 
     # SAUVEGARDE
@@ -188,23 +231,44 @@ def generate_user_report(current_holdings, data_llm, cash_initial, prices):
     pdf.output(filename)
     return filename
 
+
 # --- LOGIQUE EXPERTS ---
 def run_expert_task(expert_func, ticker, days_horizon):
-    try: return expert_func([ticker], days_horizon)
-    except Exception as e: return f"Erreur: {str(e)}"
+    try:
+        return expert_func([ticker], days_horizon)
+    except Exception as e:
+        return f"Erreur: {str(e)}"
+
 
 def get_single_ticker_intelligence(ticker, days_horizon):
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-        f_news = executor.submit(run_expert_task, get_news_analysis, ticker, days_horizon)
-        f_mkt = executor.submit(run_expert_task, get_market_analysis, ticker, days_horizon)
-        f_alpha = executor.submit(run_expert_task, get_alpha_analysis, ticker, days_horizon)
-        f_fund = executor.submit(run_expert_task, get_fundamental_analysis, ticker, days_horizon)
-        return {"news": f_news.result(), "market": f_mkt.result(), "alpha": f_alpha.result(), "fund": f_fund.result()}
+        f_news = executor.submit(
+            run_expert_task, get_news_analysis, ticker, days_horizon
+        )
+        f_mkt = executor.submit(
+            run_expert_task, get_market_analysis, ticker, days_horizon
+        )
+        f_alpha = executor.submit(
+            run_expert_task, get_alpha_analysis, ticker, days_horizon
+        )
+        f_fund = executor.submit(
+            run_expert_task, get_fundamental_analysis, ticker, days_horizon
+        )
+        return {
+            "news": f_news.result(),
+            "market": f_mkt.result(),
+            "alpha": f_alpha.result(),
+            "fund": f_fund.result(),
+        }
+
 
 def get_expert_briefs_parallel(tickers, days_horizon):
     expert_data = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
-        future_to_ticker = {executor.submit(get_single_ticker_intelligence, t, days_horizon): t for t in tickers}
+        future_to_ticker = {
+            executor.submit(get_single_ticker_intelligence, t, days_horizon): t
+            for t in tickers
+        }
         for future in concurrent.futures.as_completed(future_to_ticker):
             expert_data[future_to_ticker[future]] = future.result()
     return expert_data

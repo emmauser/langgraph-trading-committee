@@ -3,15 +3,14 @@ import time
 
 from google import genai
 import yfinance as yf
-from perplexipy import PerplexityClient
+from perplexity import Perplexity
 import os
 from Config.settings import PERPLEXITY_API_KEY
 
 # client = genai.Client(api_key="AIzaSyC1UTyjLKEuKQRfHvY2io_1z02MIpQBRww")
 
 # Perplexity Key
-key = PERPLEXITY_API_KEY
-client = PerplexityClient(key=key)
+client = Perplexity()
 
 # Database client
 _db = None
@@ -137,9 +136,11 @@ def get_market_analysis(tickers, days_horizon=5, session_id=None):
         #     contents=prompt
         # )
 
-        response = client.query(prompt)
+        response = client.chat.completions.create(
+            model="sonar", messages=[{"role": "user", "content": prompt}]
+        )
 
-        reports += response.strip() + "\n\n"
+        reports += response.choices[0].message.content.strip() + "\n\n"
 
     return reports
 

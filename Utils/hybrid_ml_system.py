@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 import json
 import os
 from typing import Dict, List, Tuple, Optional
-from perplexipy import PerplexityClient
+from perplexity import Perplexity
 from Config.settings import PERPLEXITY_API_KEY
 
 # Import our components
@@ -45,7 +45,7 @@ class HybridMLSystem:
         self.price_scaler = MinMaxScaler()
 
         # Perplexity client for LLM analysis
-        self.client = PerplexityClient(key=PERPLEXITY_API_KEY)
+        self.client = Perplexity()
 
         # Feature engineering parameters
         self.lookback_period = 60
@@ -462,16 +462,18 @@ class HybridMLSystem:
         }}
         """
 
-        response = self.client.query(prompt)
+        response = self.client.chat.completions.create(
+            model="sonar", messages=[{"role": "user", "content": prompt}]
+        )
 
         try:
             # Parse JSON response
-            analysis_data = json.loads(response)
+            analysis_data = json.loads(response.choices[0].message.content)
             return analysis_data
         except:
             # Fallback if JSON parsing fails
             return {
-                "analysis": response,
+                "analysis": response.choices[0].message.content,
                 "prediction": "neutral",
                 "confidence_level": 50,
             }
