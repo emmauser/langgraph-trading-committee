@@ -58,8 +58,7 @@ def get_debug_modes():
         return [False, False, False, False]
 
 
-# --- 1. SETUP & INPUTS ---
-def get_holdings():
+# --- 1. SETUP & INPUTS ---def get_holdings():
     print("\nEnter your current holdings (format: TICKER:QTY,TICKER:QTY)")
     print("Example: AAPL:10,MSFT:5")
     print("Press Enter if no holdings")
@@ -80,6 +79,16 @@ def get_cash():
     print(f"\nEnter available cash ($): ")
     try:
         return float(input().strip() or 0.0)
+    except:
+        return 0.0
+
+
+def get_buy_limit():
+    print("\nEnter your buy limit")
+    print("This is the maximum quantity that will be use from the available cash for buying stuff")
+    print("Press Enter if no buy limit")
+    try:
+        return float(input("Buy Limit: ").strip() or 0.0)
     except:
         return 0.0
 
@@ -427,6 +436,7 @@ if __name__ == "__main__":
     unused_experts = get_debug_modes()
     holdings = get_holdings()
     cash = get_cash()
+    limite_achat = get_buy_limit()
     watchlist = get_watchlist()
     horizon = get_horizon()
 
