@@ -186,7 +186,7 @@ def get_llm_reasoning(ticker, analysis_results):
 
 
 def generate_recommendations(
-    signals, holdings, cash, watchlist, prices, analysis_results
+    signals, holdings, cash, watchlist, prices
 ):
     """Generate recommendations"""
     print("\n🎯 Generating recommendations with AI reasoning...")
