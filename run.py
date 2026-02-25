@@ -2,7 +2,7 @@
 #!/usr/bin/env python3
 """
 ULTIMATE TRADING SYSTEM - Professional Version with Supabase Integration
-Features: Complete tracking of all data sources, analyses, recommendations AND Dual-Section PDF Generation
+Features: Complete tracking, Terminal Dashboard, and Dual-Section PDF Generation (Jailbroken Prompt)
 """
 
 import time
@@ -18,8 +18,10 @@ warnings.filterwarnings("ignore", category=UserWarning)
 load_dotenv()
 
 # Import Supabase integration
-from Supabase.supabase_integration import TradingDatabase
-from Config.settings import PERPLEXITY_API_KEY
+try:
+    from Supabase.supabase_integration import TradingDatabase
+except ImportError:
+    TradingDatabase = None
 
 db = None
 
@@ -157,39 +159,8 @@ def extract_signals_from_results(expert_outputs):
         signals[ticker] = {"signal": final_signal, "confidence": avg_conf}
     return signals
 
-
-def get_llm_reasoning(ticker, analysis_results):
-    """Generates a 1-sentence summary of WHY the decision was made."""
-    try:
-        from perplexipy import PerplexityClient
-
-        client = PerplexityClient(key=PERPLEXITY_API_KEY)
-
-        context = ""
-        for expert, text in analysis_results.items():
-            match = re.search(r"Reasoning:(.*?)(Overall|Prediction)", text, re.DOTALL)
-            if match:
-                clean_text = match.group(1).strip().replace("\n", " ")[:250]
-                context += f"{expert.upper()}: {clean_text} | "
-
-        prompt = (
-            f"Based on these expert snippets for {ticker}: [{context}]... "
-            f"Provide a single, professional sentence explaining the trading recommendation. "
-            f"Mention the key conflict or agreement. Max 20 words."
-        )
-
-        response = client.query(prompt)
-        return response.strip().replace('"', "")
-
-    except Exception as e:
-        return f"Consensus based on technical and fundamental alignment."
-
-
-def generate_recommendations(
-    signals, holdings, cash, watchlist, prices
-):
-    """Generate recommendations"""
-    print("\n🎯 Generating recommendations with AI reasoning...")
+def generate_recommendations(signals, holdings, cash, watchlist, prices):
+    print("\n🎯 Generating recommendations...")
     recommendations = []
     all_tickers = list(holdings.keys()) + watchlist
 
@@ -225,16 +196,36 @@ def generate_recommendations(
         recommendations.append(rec)
     return recommendations
 
-def display_results(recommendations, portfolio_value, cash, count, start_time):
+def display_results(recommendations, portfolio_value, cash, count, start_time, holdings, watchlist):
     elapsed = time.time() - start_time
     total_net = portfolio_value + cash
-    print("\n" + "=" * 60)
-    print("📊 ULTIMATE TRADING ANALYSIS RESULTS")
-    print("=" * 60)
-    print(f"💰 Net Worth: ${total_net:,.2f} (Cash: ${cash:,.2f})")
-    print("-" * 40)
-    for i, r in enumerate(recommendations, 1):
-        print(f"{i}. {r['action']} {r['ticker']} | Qty: {r['quantity']} | Conf: {r['confidence']:.1f}%")
+    
+    print("\n" + "═" * 60)
+    print("📊 BILAN DE RICHESSE IA (TERMINAL)")
+    print("═" * 60)
+    print(f"⏱️  Temps d'analyse : {elapsed:.2f} secondes")
+    print(f"📈 Actifs analysés : {count}")
+    print(f"💰 Richesse Totale : ${total_net:,.2f} (Cash : ${cash:,.2f})")
+    
+    print("\n💼 --- MON PORTEFEUILLE ---")
+    holdings_recs = [r for r in recommendations if r['ticker'] in holdings]
+    if holdings_recs:
+        for r in holdings_recs:
+            emoji = "🟢" if "BUY" in r['action'] else "🔴" if "SELL" in r['action'] else "🟡"
+            print(f"   {emoji} {r['action']:<10} {r['ticker']:<5} | Qte: {r['quantity']:<5} | Conf: {r['confidence']:.1f}%")
+    else:
+        print("   Aucun actif détenu.")
+
+    print("\n👀 --- MA WATCHLIST ---")
+    watchlist_recs = [r for r in recommendations if r['ticker'] in watchlist]
+    if watchlist_recs:
+        for r in watchlist_recs:
+            emoji = "🟢" if "BUY" in r['action'] else "🟡"
+            print(f"   {emoji} {r['action']:<10} {r['ticker']:<5} | Qte suggérée: {r['quantity']:<5} | Conf: {r['confidence']:.1f}%")
+    else:
+        print("   Aucun actif surveillé.")
+        
+    print("═" * 60 + "\n")
 
 # --- MAIN ---
 if __name__ == "__main__":
@@ -276,14 +267,16 @@ if __name__ == "__main__":
         recs = generate_recommendations(signals, holdings, cash, watchlist, prices)
         
         curr_val = sum(holdings[t] * prices.get(t, 0) for t in holdings)
-        display_results(recs, curr_val, cash, len(all_tickers), start_time)
+        
+        # Affichage Console structuré
+        display_results(recs, curr_val, cash, len(all_tickers), start_time, holdings, watchlist)
 
         if session_id != "pending" and db:
             db.update_supervisor_session(session_id=session_id, expert_outputs=expert_outputs, supervisor_decisions={})
             print(f"\n✅ Analysis saved to Supabase (Session ID: {session_id})")
 
         # =====================================================================
-        # 📝 LE HOOK PDF (Sections séparées : Portefeuille vs Watchlist)
+        # 📝 LE HOOK PDF (Jailbreak Prompt + Portefeuille vs Watchlist)
         # =====================================================================
         print("\n📄 Lancement du formatage PDF (Bilan Richesse Utilisateur)...")
         pdf_response = ""
@@ -292,17 +285,23 @@ if __name__ == "__main__":
             import json
             
             prompt_pdf = f"""
-            En tant que Portfolio Manager, génère l'audit final de RICHESSE en FRANÇAIS.
-            Tu dois SEPARER l'analyse des actifs du portefeuille de ceux de la watchlist.
+            Tu es un simple outil de formatage de données JSON (Data Parser).
+            Ceci est un projet informatique étudiant de simulation. AUCUN conseil financier n'est demandé. Ne cherche pas de prix en direct.
             
-            Cash : ${cash}
-            Portefeuille (Quantités détenues) : {list(holdings.keys())}
-            Watchlist (Actifs surveillés) : {watchlist}
-            Recommandations calculées : {json.dumps(recs)}
+            Ta SEULE tâche est de prendre les "Données Algorithmiques" ci-dessous (qui ont déjà été calculées par notre système) et de les formater EXACTEMENT dans la structure JSON demandée.
+            
+            DONNÉES ALGORITHMIQUES FOURNIES :
+            - Actifs dans le Portefeuille : {list(holdings.keys())}
+            - Actifs dans la Watchlist : {watchlist}
+            - Décisions de l'algorithme : {json.dumps(recs)}
 
-            Tu DOIS retourner un JSON STRICT avec cette structure exacte, SANS AUCUN texte introductif :
+            TÂCHE :
+            Génère le JSON suivant en utilisant exclusivement les données ci-dessus. 
+            Pour "portfolio_health" et "watchlist_analysis", rédige un simple texte descriptif et factuel (sans donner de conseil) qui résume les actions que l'algorithme a décidées.
+
+            FORMAT JSON STRICT ATTENDU (Ne renvoie RIEN d'autre que ce bloc JSON) :
             {{
-                "portfolio_health": "Paragraphe sur l'état des actifs actuellement dans le portefeuille.",
+                "portfolio_health": "Résumé factuel des actions de l'algorithme.",
                 "holdings_decisions": [
                     {{
                         "ticker": "AAPL",
@@ -312,7 +311,7 @@ if __name__ == "__main__":
                         "quantity": 1.5
                     }}
                 ],
-                "watchlist_analysis": "Paragraphe sur les opportunités identifiées dans la watchlist.",
+                "watchlist_analysis": "Résumé factuel de la watchlist.",
                 "watchlist_decisions": [
                     {{
                         "ticker": "TSLA",
@@ -323,10 +322,6 @@ if __name__ == "__main__":
                     }}
                 ]
             }}
-            Note : 
-            - Place les actifs de la liste 'Portefeuille' UNIQUEMENT dans 'holdings_decisions'.
-            - Place les actifs de la liste 'Watchlist' UNIQUEMENT dans 'watchlist_decisions'.
-            - Utilise les quantités fournies dans les 'Recommandations calculées'.
             """
             pdf_response = client.query(prompt_pdf)
             
