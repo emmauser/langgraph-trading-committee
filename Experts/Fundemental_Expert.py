@@ -1,7 +1,7 @@
 # v3
 import requests
 import yfinance as yf
-from perplexipy import PerplexityClient
+from perplexity import Perplexity
 import os
 from Config.settings import FINANCIAL_MODELING_PREP_API_KEY, PERPLEXITY_API_KEY
 
@@ -10,8 +10,7 @@ from Config.settings import FINANCIAL_MODELING_PREP_API_KEY, PERPLEXITY_API_KEY
 FMP_API_KEY = FINANCIAL_MODELING_PREP_API_KEY
 
 # Perplexity Key
-key = PERPLEXITY_API_KEY
-client = PerplexityClient(key=key)
+client = Perplexity()
 
 # Database client
 _db = None
@@ -185,8 +184,10 @@ def get_fundamental_analysis(tickers, days_horizon=5, session_id=None):
         Confidence: [0-100%]
         """
 
-        response = client.query(prompt)
-        reports += response.strip() + "\n\n"
+        response = client.chat.completions.create(
+            model="sonar", messages=[{"role": "user", "content": prompt}]
+        )
+        reports += response.choices[0].message.content.strip() + "\n\n"
 
     return reports
 

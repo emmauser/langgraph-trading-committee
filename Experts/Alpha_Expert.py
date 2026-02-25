@@ -3,13 +3,12 @@ import time
 import numpy as np
 import yfinance as yf
 import pandas_ta as ta
-from perplexipy import PerplexityClient
+from perplexity import Perplexity
 import os
 from Config.settings import PERPLEXITY_API_KEY
 
 # Perplexity Key
-key = PERPLEXITY_API_KEY
-client = PerplexityClient(key=key)
+client = Perplexity()
 
 # Database client
 _db = None
@@ -216,8 +215,10 @@ def get_alpha_analysis(tickers, days_horizon=5, session_id=None):
             Confidence: [0–100%]
             """
 
-            response = client.query(prompt)
-            reports += response.strip() + "\n\n"
+            response = client.chat.completions.create(
+                model="sonar", messages=[{"role": "user", "content": prompt}]
+            )
+            reports += response.choices[0].message.content.strip() + "\n\n"
 
         except Exception as e:
             reports += f"""
