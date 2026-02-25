@@ -1,7 +1,6 @@
 import time
 # V2
 
-from google import genai
 import yfinance as yf
 from perplexipy import PerplexityClient
 import os
