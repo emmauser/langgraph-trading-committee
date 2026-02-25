@@ -1,19 +1,17 @@
-# V4 Parallelized Supervisor
+# Models/Supervisor.py
 import time
 import json
 import concurrent.futures
 import os
+from datetime import datetime
+from fpdf import FPDF
 
-# --- CRITICAL FIX FOR PARALLEL EXECUTION ---
-# yfinance uses a local SQLite database for caching. When running in parallel threads,
-# this often causes "sqlite3.OperationalError: database is locked".
-# We disable the cache to ensure thread safety.
+# --- CORRECTIF CRITIQUE POUR L'EXÉCUTION PARALLÈLE ---
 os.environ["YFINANCE_CACHE_DIR"] = "/tmp/yfinance_cache_null"
 
 from perplexipy import PerplexityClient
 from Config.settings import PERPLEXITY_API_KEY
 
-# Import your existing experts
 from Experts.News_Expert import get_news_analysis
 from Experts.Market_Expert import get_market_analysis
 from Experts.Alpha_Expert import get_alpha_analysis
@@ -23,230 +21,190 @@ from Experts.Fundemental_Expert import get_fundamental_analysis
 key = PERPLEXITY_API_KEY
 client = PerplexityClient(key=key)
 
-# Database client
+# --- LOGIQUE BASE DE DONNÉES (SUPABASE) ---
 _db = None
 
-
 def get_db():
-    """Lazy load database connection"""
     global _db
     if _db is None:
-        from Supabase.supabase_integration import TradingDatabase
-
-        supabase_url = os.getenv("SUPABASE_URL")
-        supabase_key = os.getenv("SUPABASE_KEY")
-        if supabase_url and supabase_key:
-            _db = TradingDatabase(supabase_url, supabase_key)
+        try:
+            from Supabase.supabase_integration import TradingDatabase
+            supabase_url = os.getenv("SUPABASE_URL")
+            supabase_key = os.getenv("SUPABASE_KEY")
+            if supabase_url and supabase_key:
+                _db = TradingDatabase(supabase_url, supabase_key)
+        except ImportError:
+            print("⚠️ Module Supabase non trouvé.")
     return _db
 
-
-def save_supervisor_session(
-    portfolio_amount, holdings, watchlist, expert_outputs, supervisor_decisions
-):
-    """Save supervisor session to database"""
+def save_supervisor_session(portfolio_amount, holdings, watchlist, expert_outputs, supervisor_decisions):
     db = get_db()
     if db:
-        return db.save_supervisor_session(
-            portfolio_amount=portfolio_amount,
-            holdings=holdings,
-            watchlist=watchlist,
-            expert_outputs=expert_outputs,
-            supervisor_decisions=supervisor_decisions,
-        )
+        try:
+            return db.save_supervisor_session(
+                portfolio_amount=portfolio_amount,
+                holdings=holdings,
+                watchlist=watchlist,
+                expert_outputs=expert_outputs,
+                supervisor_decisions=supervisor_decisions,
+            )
+        except Exception as e:
+            print(f"❌ Erreur lors de la sauvegarde Supabase : {e}")
     return None
 
+# --- GÉNÉRATION PDF UNIQUE (VUE UTILISATEUR SÉPARÉE) ---
+class PDFReport(FPDF):
+    def header(self):
+        self.set_font('Arial', 'B', 15)
+        self.cell(0, 10, 'BILAN DE RICHESSE IA', 0, 1, 'C')
+        self.set_font('Arial', 'I', 9)
+        self.cell(0, 10, f'Généré le: {datetime.now().strftime("%d/%m/%Y %H:%M")}', 0, 1, 'C')
+        self.line(10, 28, 200, 28)
+        self.ln(10)
 
+    def chapter_title(self, title):
+        self.set_font('Arial', 'B', 11)
+        self.set_fill_color(240, 240, 240)
+        self.cell(0, 8, f" {title}", 0, 1, 'L', 1)
+        self.ln(3)
+
+    def create_table(self, header, data, col_widths):
+        self.set_font('Arial', 'B', 9)
+        for i, h in enumerate(header):
+            self.cell(col_widths[i], 8, h, 1, 0, 'C')
+        self.ln()
+        self.set_font('Arial', '', 8)
+        for row in data:
+            for i, datum in enumerate(row):
+                self.cell(col_widths[i], 8, str(datum), 1, 0, 'C')
+            self.ln()
+        self.ln(5)
+
+def generate_user_report(current_holdings, data_llm, cash_initial, prices):
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+    date_valeur = datetime.now().strftime("%d/%m/%Y")
+
+    pdf = PDFReport()
+    pdf.add_page()
+    
+    # 1. VALORISATION (Richesse)
+    pdf.chapter_title("1. ÉTAT DE LA RICHESSE ACTUELLE")
+    header = ["Ticker", "Qte", "Prix ($)", "Valeur ($)", "Date Info"]
+    data_table = []
+    total_assets = 0
+    
+    for t, q in current_holdings.items():
+        p = prices.get(t, 0)
+        v = p * q
+        total_assets += v
+        data_table.append([t, q, f"{p:.2f}", f"{v:.2f}", date_valeur])
+    
+    data_table.append(["CASH DISPONIBLE", "-", "-", f"{cash_initial:.2f}", date_valeur])
+    pdf.create_table(header, data_table, [35, 20, 35, 45, 45])
+    
+    richesse_initiale = total_assets + cash_initial
+    pdf.set_font('Arial', 'B', 10)
+    pdf.cell(0, 10, f"RICHESSE TOTALE INITIALE : ${richesse_initiale:.2f}", 0, 1, 'R')
+    pdf.ln(5)
+
+    cash_apres = cash_initial
+    header_dec = ["Actif", "Action", "Prédiction", "Qte", "Prix ($)"]
+
+    # 2. ANALYSE DU PORTEFEUILLE ACTUEL
+    pdf.chapter_title("2. ANALYSE DU PORTEFEUILLE ACTUEL")
+    pdf.set_font('Arial', '', 10)
+    pdf.multi_cell(0, 6, data_llm.get("portfolio_health", "Aucune analyse disponible.").encode('latin-1', 'replace').decode('latin-1'))
+    pdf.ln(5)
+
+    data_dec_holdings = []
+    for d in data_llm.get("holdings_decisions", []):
+        action = str(d.get('action', 'HOLD')).upper()
+        qty = float(d.get('quantity', 0))
+        price = float(d.get('price', 0))
+        
+        if "ACHET" in action or "BUY" in action:
+            cash_apres -= (qty * price)
+            display_action = "ACHAT"
+        elif "VEND" in action or "SELL" in action:
+            cash_apres += (qty * price)
+            display_action = "VENTE"
+        else:
+            display_action = "CONSERVER"
+            
+        data_dec_holdings.append([d.get('ticker', ''), display_action, d.get('prediction_trend', 'N/A'), str(qty), f"{price:.2f}"])
+        
+    if data_dec_holdings:
+        pdf.create_table(header_dec, data_dec_holdings, [35, 35, 35, 35, 40])
+    else:
+        pdf.set_font('Arial', 'I', 9)
+        pdf.cell(0, 10, "Aucun actif dans le portefeuille principal.", 0, 1)
+        pdf.ln(2)
+
+    # 3. ANALYSE DE LA WATCHLIST
+    pdf.chapter_title("3. OPPORTUNITÉS DE LA WATCHLIST")
+    pdf.set_font('Arial', '', 10)
+    pdf.multi_cell(0, 6, data_llm.get("watchlist_analysis", "Aucune analyse disponible.").encode('latin-1', 'replace').decode('latin-1'))
+    pdf.ln(5)
+
+    data_dec_watchlist = []
+    for d in data_llm.get("watchlist_decisions", []):
+        action = str(d.get('action', 'WATCH')).upper()
+        qty = float(d.get('quantity', 0))
+        price = float(d.get('price', 0))
+        
+        if "ACHET" in action or "BUY" in action:
+            cash_apres -= (qty * price)
+            display_action = "ACHAT"
+        else:
+            display_action = "OBSERVER"
+            
+        data_dec_watchlist.append([d.get('ticker', ''), display_action, d.get('prediction_trend', 'N/A'), str(qty), f"{price:.2f}"])
+        
+    if data_dec_watchlist:
+        pdf.create_table(header_dec, data_dec_watchlist, [35, 35, 35, 35, 40])
+    else:
+        pdf.set_font('Arial', 'I', 9)
+        pdf.cell(0, 10, "Aucun actif dans la watchlist.", 0, 1)
+        pdf.ln(2)
+
+    # 4. SYNTHÈSE AVANT / APRÈS EXÉCUTION
+    pdf.chapter_title("4. SYNTHÈSE AVANT / APRES EXECUTION")
+    
+    richesse_apres = richesse_initiale 
+    delta_richesse = richesse_apres - richesse_initiale
+    delta_cash = cash_apres - cash_initial
+    
+    header_synth = ["Indicateur", "Avant Execution", "Apres Execution", "Delta"]
+    data_synth = [
+        ["Total Richesse ($)", f"{richesse_initiale:.2f}", f"{richesse_apres:.2f}", f"{delta_richesse:.2f}"],
+        ["Cash Disponible ($)", f"{cash_initial:.2f}", f"{cash_apres:.2f}", f"{delta_cash:+.2f}"] 
+    ]
+    
+    pdf.create_table(header_synth, data_synth, [55, 45, 45, 35])
+
+    # SAUVEGARDE
+    os.makedirs("Rapports_Utilisateurs", exist_ok=True)
+    filename = f"Rapports_Utilisateurs/Bilan_Richesse_{timestamp}.pdf"
+    pdf.output(filename)
+    return filename
+
+# --- LOGIQUE EXPERTS ---
 def run_expert_task(expert_func, ticker, days_horizon):
-    """
-    Wrapper to run a single expert safely.
-    Catches errors so one failure doesn't crash the whole portfolio.
-    """
-    try:
-        # The experts expect a list [ticker]
-        return expert_func([ticker], days_horizon)
-    except Exception as e:
-        return f"Error executing expert: {str(e)}"
-
+    try: return expert_func([ticker], days_horizon)
+    except Exception as e: return f"Erreur: {str(e)}"
 
 def get_single_ticker_intelligence(ticker, days_horizon):
-    """
-    Runs all 4 experts for a SINGLE ticker in parallel.
-    """
-    print(f"   ... Launching Agent Swarm for {ticker} ...")
-
-    # We use a thread pool to run the 4 experts at once
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-        future_news = executor.submit(
-            run_expert_task, get_news_analysis, ticker, days_horizon
-        )
-        future_market = executor.submit(
-            run_expert_task, get_market_analysis, ticker, days_horizon
-        )
-        future_alpha = executor.submit(
-            run_expert_task, get_alpha_analysis, ticker, days_horizon
-        )
-        future_fund = executor.submit(
-            run_expert_task, get_fundamental_analysis, ticker, days_horizon
-        )
-
-        # Wait for results
-        news = future_news.result()
-        market = future_market.result()
-        alpha = future_alpha.result()
-        fund = future_fund.result()
-
-    return f"""
-    === {ticker} EXPERT REPORTS ===
-    [NEWS INTEL]:
-    {news}
-
-    [MARKET ACTION]:
-    {market}
-
-    [TECHNICALS (ALPHA)]:
-    {alpha}
-
-    [FUNDAMENTALS]:
-    {fund}
-    ===============================
-    """
-
+        f_news = executor.submit(run_expert_task, get_news_analysis, ticker, days_horizon)
+        f_mkt = executor.submit(run_expert_task, get_market_analysis, ticker, days_horizon)
+        f_alpha = executor.submit(run_expert_task, get_alpha_analysis, ticker, days_horizon)
+        f_fund = executor.submit(run_expert_task, get_fundamental_analysis, ticker, days_horizon)
+        return {"news": f_news.result(), "market": f_mkt.result(), "alpha": f_alpha.result(), "fund": f_fund.result()}
 
 def get_expert_briefs_parallel(tickers, days_horizon):
-    """
-    Gather reports for ALL tickers in parallel.
-    """
     expert_data = {}
-    tickers = list(set(tickers))
-
-    print(f"\n🚀 STARTING PARALLEL ANALYSIS FOR: {tickers}")
-    start_time = time.time()
-
-    # Process up to 5 stocks at once (adjust max_workers if you hit API rate limits)
     with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
-        future_to_ticker = {
-            executor.submit(get_single_ticker_intelligence, t, days_horizon): t
-            for t in tickers
-        }
-
+        future_to_ticker = {executor.submit(get_single_ticker_intelligence, t, days_horizon): t for t in tickers}
         for future in concurrent.futures.as_completed(future_to_ticker):
-            ticker = future_to_ticker[future]
-            try:
-                data = future.result()
-                expert_data[ticker] = data
-                print(f"✅ Intelligence secured for {ticker}")
-            except Exception as e:
-                print(f"❌ Critical failure for {ticker}: {e}")
-                expert_data[ticker] = f"Error: {e}"
-
-    elapsed = time.time() - start_time
-    print(f"🏁 All reports gathered in {elapsed:.2f} seconds.\n")
+            expert_data[future_to_ticker[future]] = future.result()
     return expert_data
-
-
-def run_portfolio_manager(current_holdings, cash, watchlist, days_horizon=5):
-    """
-    The Core Supervisor Logic
-    """
-    # 1. Identify all tickers
-    all_tickers = list(current_holdings.keys()) + watchlist
-    if not all_tickers:
-        return "No tickers to analyze."
-
-    # 2. Gather Intelligence (Parallelized)
-    expert_reports_map = get_expert_briefs_parallel(all_tickers, days_horizon)
-
-    # 3. Combine reports for the LLM
-    combined_intelligence = "\n".join(expert_reports_map.values())
-
-    # 4. Construct the Supervisor Prompt
-    print(">>> Supervisor: Synthesizing Portfolio Strategy...")
-
-    prompt = f"""
-    You are a Senior Portfolio Manager at a Quantitative Hedge Fund.
-
-    YOUR OBJECTIVE:
-    Optimize the user's portfolio for the next {days_horizon} days.
-    You must decide which assets to HOLD, SELL (to free up cash), or BUY (using available cash).
-
-    --- CURRENT PORTFOLIO STATE ---
-    Cash Available: ${cash}
-    Current Positions (Shares held):
-    {json.dumps(current_holdings, indent=2)}
-
-    --- WATCHLIST (Candidates for new positions) ---
-    {json.dumps(watchlist)}
-
-    --- MARKET INTELLIGENCE (Expert Reports) ---
-    {combined_intelligence}
-
-    --- CRITICAL INSTRUCTIONS ---
-    1. **EXTRACT PRICES:** Look at the Market/Fundamental reports to find the *current price* for every ticker.
-    2. **DO THE MATH:** - Calculate total value of current holdings (Price * Qty).
-       - If selling, calculate EXACT cash generated. 
-       - Do NOT guess. If you sell 5 TSLA at $400, you have $2,000, not $25,000.
-    3. **CHECK FUNDAMENTALS:**
-       - If Debt/Equity is > 2.0 (from Fundamental Report), flag as HIGH RISK.
-       - If P/E is > 50 and Growth is low, flag as OVERVALUED.
-
-    OUTPUT FORMAT (STRICT):
-
-    ## 1. VALUATION CHECK & MATH
-    - AAPL: Price $X | Value: 10 * $X = $Y
-    - TSLA: Price $X | Value: 5 * $X = $Y
-    - Total Net Worth: $Z
-
-    ## 2. PORTFOLIO HEALTH
-    [Assessment of current exposure and risk based on expert data]
-
-    ## 3. TRADING DECISIONS
-    1. [TICKER]: [ACTION: BUY/SELL/HOLD] | Quantity: [Num Shares] | Reasoning: [Why?]
-    2. [TICKER]: ...
-
-    ## 4. EXPECTED OUTCOME
-    [Brief summary of how this rebalancing improves the portfolio]
-    """
-
-    # Query the LLM
-    response = client.query(prompt)
-    return response.strip()
-
-
-if __name__ == "__main__":
-    print("=== AI PORTFOLIO MANAGER V3 (Parallel & Robust) ===")
-
-    # 1. Get User Holdings
-    print(
-        "Enter your current portfolio (format: Ticker:Qty,Ticker:Qty). Press Enter if empty."
-    )
-    holdings_input = input("Holdings: ").upper().strip()
-
-    current_holdings = {}
-    if holdings_input:
-        pairs = holdings_input.split(",")
-        for p in pairs:
-            if ":" in p:
-                t, q = p.split(":")
-                current_holdings[t.strip()] = float(q)
-
-    # 2. Get Cash
-    cash_input = input("Enter available Cash ($): ")
-    cash = float(cash_input) if cash_input else 0.0
-
-    # 3. Get Watchlist
-    print("Enter stocks you are interested in buying (comma separated).")
-    watchlist_input = input("Watchlist: ").upper().strip()
-    watchlist = (
-        [x.strip() for x in watchlist_input.split(",")] if watchlist_input else []
-    )
-
-    # 4. Run
-    days = 5  # default
-
-    if not current_holdings and not watchlist:
-        print("Nothing to analyze. Exiting.")
-    else:
-        final_decision = run_portfolio_manager(current_holdings, cash, watchlist, days)
-        print("\n\n" + "=" * 40)
-        print(final_decision)
-        print("=" * 40)
