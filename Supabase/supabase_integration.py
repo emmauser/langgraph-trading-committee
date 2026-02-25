@@ -29,8 +29,8 @@ class TradingDatabase:
             news_data = {
                 "session_id": session_id,
                 "ticker": ticker,
-                "articles": json.dumps(articles),
-                "tickers_related": json.dumps(tickers_related or []),
+                "articles": articles,
+                "tickers_related": tickers_related or [],
                 "fetched_at": datetime.utcnow().isoformat(),
             }
             self.supabase.table("news_data").insert(news_data).execute()
@@ -50,7 +50,7 @@ class TradingDatabase:
             market_data = {
                 "session_id": session_id,
                 "ticker": ticker,
-                "price_history": json.dumps(price_history),
+                "price_history": price_history,
                 "trend": trend,
                 "volatility": volatility,
                 "fetched_at": datetime.utcnow().isoformat(),
@@ -98,18 +98,18 @@ class TradingDatabase:
             alpha_data = {
                 "session_id": session_id,
                 "ticker": ticker,
-                "momentum": json.dumps(alpha_factors.get("momentum", {})),
-                "technical": json.dumps(alpha_factors.get("technical", {})),
-                "volume": json.dumps(alpha_factors.get("volume", {})),
-                "price_patterns": json.dumps(alpha_factors.get("price_patterns", {})),
-                "fundamentals": json.dumps(alpha_factors.get("fundamentals", {})),
-                "sentiment": json.dumps(alpha_factors.get("sentiment", {})),
-                "options": json.dumps(alpha_factors.get("options", {})),
-                "insider": json.dumps(alpha_factors.get("insider", {})),
-                "institutional": json.dumps(alpha_factors.get("institutional", {})),
-                "analyst": json.dumps(alpha_factors.get("analyst", {})),
-                "earnings": json.dumps(alpha_factors.get("earnings", {})),
-                "metadata": json.dumps(alpha_factors.get("metadata", {})),
+                "momentum": alpha_factors.get("momentum", {}),
+                "technical": alpha_factors.get("technical", {}),
+                "volume": alpha_factors.get("volume", {}),
+                "price_patterns": alpha_factors.get("price_patterns", {}),
+                "fundamentals": alpha_factors.get("fundamentals", {}),
+                "sentiment": alpha_factors.get("sentiment", {}),
+                "options": alpha_factors.get("options", {}),
+                "insider": alpha_factors.get("insider", {}),
+                "institutional": alpha_factors.get("institutional", {}),
+                "analyst": alpha_factors.get("analyst", {}),
+                "earnings": alpha_factors.get("earnings", {}),
+                "metadata": alpha_factors.get("metadata", {}),
                 "fetched_at": datetime.utcnow().isoformat(),
             }
             self.supabase.table("alpha_data").insert(alpha_data).execute()
@@ -139,10 +139,10 @@ class TradingDatabase:
             session_data = {
                 "created_at": datetime.utcnow().isoformat(),
                 "portfolio_amount": portfolio_amount,
-                "holdings": json.dumps(holdings),
-                "watchlist": json.dumps(watchlist),
-                "expert_outputs": json.dumps(expert_outputs),
-                "supervisor_decisions": json.dumps(supervisor_decisions),
+                "holdings": holdings,
+                "watchlist": watchlist,
+                "expert_outputs": expert_outputs,
+                "supervisor_decisions": supervisor_decisions,
             }
             response = (
                 self.supabase.table("supervisor_sessions")
@@ -194,8 +194,8 @@ class TradingDatabase:
         """Update an existing supervisor session with expert outputs and decisions"""
         try:
             update_data = {
-                "expert_outputs": json.dumps(expert_outputs),
-                "supervisor_decisions": json.dumps(supervisor_decisions),
+                "expert_outputs": expert_outputs,
+                "supervisor_decisions": supervisor_decisions,
             }
             self.supabase.table("supervisor_sessions").update(update_data).eq(
                 "id", session_id
