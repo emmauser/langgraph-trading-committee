@@ -10,14 +10,15 @@ from fpdf import FPDF
 os.environ["YFINANCE_CACHE_DIR"] = "/tmp/yfinance_cache_null"
 
 from perplexipy import PerplexityClient
+from Config.settings import PERPLEXITY_API_KEY
 
 from Experts.News_Expert import get_news_analysis
 from Experts.Market_Expert import get_market_analysis
 from Experts.Alpha_Expert import get_alpha_analysis
 from Experts.Fundemental_Expert import get_fundamental_analysis
 
-# Clé Perplexity
-key = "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"
+# Perplexity Key
+key = PERPLEXITY_API_KEY
 client = PerplexityClient(key=key)
 
 # --- LOGIQUE BASE DE DONNÉES (SUPABASE) ---

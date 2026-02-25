@@ -15,12 +15,13 @@ from typing import Dict, List, Tuple
 import json
 import re
 import os
+from Config.settings import PERPLEXITY_API_KEY
 
 # Real-time data integration (optional)
 _realtime_warning_shown = False
 
 # Perplexity Key
-key = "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"
+key = PERPLEXITY_API_KEY
 client = PerplexityClient(key=key)
 
 # Database client

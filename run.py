@@ -18,10 +18,8 @@ warnings.filterwarnings("ignore", category=UserWarning)
 load_dotenv()
 
 # Import Supabase integration
-try:
-    from Supabase.supabase_integration import TradingDatabase
-except ImportError:
-    TradingDatabase = None
+from Supabase.supabase_integration import TradingDatabase
+from Config.settings import PERPLEXITY_API_KEY
 
 db = None
 
@@ -159,8 +157,39 @@ def extract_signals_from_results(expert_outputs):
         signals[ticker] = {"signal": final_signal, "confidence": avg_conf}
     return signals
 
-def generate_recommendations(signals, holdings, cash, watchlist, prices):
-    print("\n🎯 Generating recommendations...")
+
+def get_llm_reasoning(ticker, analysis_results):
+    """Generates a 1-sentence summary of WHY the decision was made."""
+    try:
+        from perplexipy import PerplexityClient
+
+        client = PerplexityClient(key=PERPLEXITY_API_KEY)
+
+        context = ""
+        for expert, text in analysis_results.items():
+            match = re.search(r"Reasoning:(.*?)(Overall|Prediction)", text, re.DOTALL)
+            if match:
+                clean_text = match.group(1).strip().replace("\n", " ")[:250]
+                context += f"{expert.upper()}: {clean_text} | "
+
+        prompt = (
+            f"Based on these expert snippets for {ticker}: [{context}]... "
+            f"Provide a single, professional sentence explaining the trading recommendation. "
+            f"Mention the key conflict or agreement. Max 20 words."
+        )
+
+        response = client.query(prompt)
+        return response.strip().replace('"', "")
+
+    except Exception as e:
+        return f"Consensus based on technical and fundamental alignment."
+
+
+def generate_recommendations(
+    signals, holdings, cash, watchlist, prices, analysis_results
+):
+    """Generate recommendations"""
+    print("\n🎯 Generating recommendations with AI reasoning...")
     recommendations = []
     all_tickers = list(holdings.keys()) + watchlist
 

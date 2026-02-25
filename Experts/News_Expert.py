@@ -188,13 +188,15 @@ from mistralai import Mistral
 import os
 from datetime import datetime
 import json
+from Config.settings import MISTRAL_API_KEY
 
 # Mistral Key
-key = "iX2LqoJdR3yVLmeO4kCPMSXnaUpICUQu"
+key = MISTRAL_API_KEY
 client = Mistral(api_key=key)
 
 # Database client
 _db = None
+
 
 def get_db():
     """Lazy load database connection"""
@@ -238,8 +240,12 @@ def fetch_news(ticker, max_results=5):
                 source = item.get("source", "Unknown Source")
                 snippet = item.get("body", "No summary available.")
 
-                news_text += f"- Title: {title}\n  Source: {source}\n  Summary: {snippet}\n\n"
-                parsed_articles.append({"title": title, "source": source, "summary": snippet})
+                news_text += (
+                    f"- Title: {title}\n  Source: {source}\n  Summary: {snippet}\n\n"
+                )
+                parsed_articles.append(
+                    {"title": title, "source": source, "summary": snippet}
+                )
         else:
             news_text += "--- Source: DuckDuckGo ---\nNo recent news found.\n"
 
@@ -250,7 +256,6 @@ def fetch_news(ticker, max_results=5):
     print(f"\n[DEBUG] News fetched for {ticker}:\n{news_text}\n")
 
     return news_text, parsed_articles
-
 
 
 def get_news_analysis(tickers, days_horizon=5, session_id=None):
