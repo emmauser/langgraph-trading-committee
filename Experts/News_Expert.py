@@ -184,15 +184,13 @@
 
 # v2.2 - DuckDuckGo Only
 from ddgs import DDGS
-from mistralai import Mistral
 import os
-from datetime import datetime
-import json
-from Config.settings import MISTRAL_API_KEY
+from perplexipy import PerplexityClient
+from Config.settings import PERPLEXITY_API_KEY
 
-# Mistral Key
-key = MISTRAL_API_KEY
-client = Mistral(api_key=key)
+# Perplexity Key
+key = PERPLEXITY_API_KEY
+client = PerplexityClient(key=PERPLEXITY_API_KEY)
 
 # Database client
 _db = None
@@ -304,12 +302,11 @@ def get_news_analysis(tickers, days_horizon=5, session_id=None):
     {all_news}
     """
 
-    response = client.chat.complete(
-        model="mistral-small-latest",
-        messages=[{"role": "user", "content": prompt}],
+    response = client.query(
+        prompt
     )
 
-    return response.choices[0].message.content.strip()
+    return response.strip()
 
 
 if __name__ == "__main__":

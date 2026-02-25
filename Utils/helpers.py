@@ -280,3 +280,11 @@ def get_system_status():
     ]
     
     return status
+
+
+
+from perplexipy import PerplexityClient
+
+client = PerplexityClient()
+
+client.
