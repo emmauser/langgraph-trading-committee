@@ -23,6 +23,38 @@ from Config.settings import PERPLEXITY_API_KEY
 
 db = None
 
+# --- 0. DEBUG MODES ---
+def get_debug_modes():
+    print("\nDo you want to enable debug modes? (y/n)")
+    inp = input("Debug Mode: ").strip().lower()
+    if inp == "y":
+        print("- Do you want to use the News Expert? (y/n)")
+        inp = input("News Expert: ").strip().lower()
+        if inp == "y":
+            news_expert = False
+        else:
+            news_expert = True
+        print("- Do you want to use the Market Expert? (y/n)")
+        inp = input("Market Expert: ").strip().lower()
+        if inp == "y":
+            market_expert = False
+        else:
+            market_expert = True
+        print("- Do you want to use the Fundamental Expert? (y/n)")
+        inp = input("Fundamental Expert: ").strip().lower()
+        if inp == "y":
+            fundamental_expert = False
+        else:
+            fundamental_expert = True
+        print("- Do you want to use the Alpha Expert? (y/n)")
+        inp = input("Alpha Expert: ").strip().lower()
+        if inp == "y":
+            alpha_expert = False
+        else:
+            alpha_expert = True
+        return [news_expert, market_expert, fundamental_expert, alpha_expert]
+    else:
+        return [False, False, False, False]
 
 # --- 1. SETUP & INPUTS ---
 def get_holdings():
@@ -87,58 +119,50 @@ def get_current_prices(tickers):
 
 
 # --- 2. ANALYSIS ENGINE WITH SUPABASE LOGGING ---
-def analyze_ticker(ticker, horizon, session_id=None):
+def analyze_ticker(ticker, horizon, session_id=None, unused_experts=[False, False, False, False]):
     print(f"\n🔍 Analyzing {ticker}...")
     results = {}
     expert_predictions = {}
 
-    try:
-        print("   📰 Getting news...")
-        from Experts.News_Expert import get_news_analysis
+    if not unused_experts[0]:
+        try:
+            print("   📰 Getting news...")
+            from Experts.News_Expert import get_news_analysis
+            news_result = str(get_news_analysis([ticker], horizon))
+            results["news"] = news_result
+            parsed = parse_expert_output(news_result, ticker)
+            if parsed: expert_predictions["news"] = parsed
+        except Exception as e: results["news"] = f"Error: {e}"
 
-        news_result = str(get_news_analysis([ticker], horizon))
-        results["news"] = news_result
-        parsed = parse_expert_output(news_result, ticker)
-        if parsed:
-            expert_predictions["news"] = parsed
-    except Exception as e:
-        results["news"] = f"Error: {e}"
+    if not unused_experts[1]:
+        try:
+            print("   📈 Getting market data...")
+            from Experts.Market_Expert import get_market_analysis
+            market_result = str(get_market_analysis([ticker], horizon))
+            results["market"] = market_result
+            parsed = parse_expert_output(market_result, ticker)
+            if parsed: expert_predictions["market"] = parsed
+        except Exception as e: results["market"] = f"Error: {e}"
 
-    try:
-        print("   📈 Getting market data...")
-        from Experts.Market_Expert import get_market_analysis
+    if not unused_experts[2]:
+        try:
+            print("   💰 Getting fundamentals...")
+            from Experts.Fundemental_Expert import get_fundamental_analysis
+            fund_result = str(get_fundamental_analysis([ticker], horizon))
+            results["fundamental"] = fund_result
+            parsed = parse_expert_output(fund_result, ticker)
+            if parsed: expert_predictions["fundamental"] = parsed
+        except Exception as e: results["fundamental"] = f"Error: {e}"
 
-        market_result = str(get_market_analysis([ticker], horizon))
-        results["market"] = market_result
-        parsed = parse_expert_output(market_result, ticker)
-        if parsed:
-            expert_predictions["market"] = parsed
-    except Exception as e:
-        results["market"] = f"Error: {e}"
-
-    try:
-        print("   💰 Getting fundamentals...")
-        from Experts.Fundemental_Expert import get_fundamental_analysis
-
-        fund_result = str(get_fundamental_analysis([ticker], horizon))
-        results["fundamental"] = fund_result
-        parsed = parse_expert_output(fund_result, ticker)
-        if parsed:
-            expert_predictions["fundamental"] = parsed
-    except Exception as e:
-        results["fundamental"] = f"Error: {e}"
-
-    try:
-        print("   🧠 Getting enhanced alpha...")
-        from Experts.Alpha_Expert import get_alpha_analysis
-
-        alpha_result = str(get_alpha_analysis([ticker], horizon))
-        results["alpha_enhanced"] = alpha_result
-        parsed = parse_expert_output(alpha_result, ticker)
-        if parsed:
-            expert_predictions["alpha"] = parsed
-    except Exception as e:
-        results["alpha_enhanced"] = f"Error: {e}"
+    if not unused_experts[3]:
+        try:
+            print("   🧠 Getting enhanced alpha...")
+            from Experts.Alpha_Expert import get_alpha_analysis
+            alpha_result = str(get_alpha_analysis([ticker], horizon))
+            results["alpha_enhanced"] = alpha_result
+            parsed = parse_expert_output(alpha_result, ticker)
+            if parsed: expert_predictions["alpha"] = parsed
+        except Exception as e: results["alpha_enhanced"] = f"Error: {e}"
 
     print(f"   ✅ {ticker} analysis complete")
     results["expert_predictions"] = expert_predictions
@@ -356,6 +380,8 @@ if __name__ == "__main__":
         except Exception as e:
             print(f"❌ Failed to connect to Supabase: {e}")
 
+    unused_experts = [False, False, False, False]
+    unused_experts = get_debug_modes()
     holdings = get_holdings()
     cash = get_cash()
     watchlist = get_watchlist()
@@ -376,7 +402,7 @@ if __name__ == "__main__":
 
         results = {}
         for t in all_tickers:
-            result = analyze_ticker(t, horizon, session_id)
+            result = analyze_ticker(t, horizon, session_id, unused_experts)
             results[t] = result
             expert_outputs[t] = result.get("expert_predictions", {})
 
