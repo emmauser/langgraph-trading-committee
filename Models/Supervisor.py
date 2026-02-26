@@ -85,7 +85,7 @@ class PDFReport(FPDF):
         self.ln(5)
 
 
-def generate_user_report(current_holdings, data_llm, cash_initial, prices):
+def generate_user_report(current_holdings, data_llm, cash_initial, prices, wallet_name):
     timestamp = datetime.now().strftime("%Y%m%d_%H%M")
     date_valeur = datetime.now().strftime("%d/%m/%Y")
 
@@ -226,8 +226,8 @@ def generate_user_report(current_holdings, data_llm, cash_initial, prices):
     pdf.create_table(header_synth, data_synth, [55, 45, 45, 35])
 
     # SAUVEGARDE
-    os.makedirs("Rapports_Utilisateurs", exist_ok=True)
-    filename = f"Rapports_Utilisateurs/Bilan_Richesse_{timestamp}.pdf"
+    os.makedirs("wallets/" + wallet_name + "/Rapports_Utilisateurs", exist_ok=True)
+    filename = f"wallets/{wallet_name}/Rapports_Utilisateurs/Bilan_Richesse_{timestamp}.pdf"
     pdf.output(filename)
     return filename
 
