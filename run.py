@@ -93,6 +93,16 @@ def get_cash():
         return 0.0
 
 
+def get_buy_limit():
+    print("\nEnter your buy limit")
+    print("This is the maximum quantity that will be use from the available cash for buying stuff")
+    print("Press Enter if no buy limit")
+    try:
+        return float(input("Buy Limit: ").strip() or 0.0)
+    except:
+        return 0.0
+
+
 def get_watchlist():
     print("\nEnter stocks you're interested in (comma separated)")
     print("Example: GOOGL,TSLA,NVDA")
@@ -322,6 +332,7 @@ def get_llm_reasoning(ticker, analysis_results):
         return f"Consensus based on technical and fundamental alignment."
 
 
+<<<<<<< run.py
 def export_prediction_csv(
     recommendations, holdings, prices, cash, buy_limit, signals, wallet_name
 ):
@@ -426,14 +437,25 @@ def export_prediction_csv(
 
 
 
-def generate_recommendations(signals, holdings, cash, watchlist, prices):
+def generate_recommendations(signals, holdings, cash, watchlist, prices, buy_limit=0.0):
     """Generate recommendations with adjusted thresholds for more actionable signals"""
+=======
+def generate_recommendations(signals, holdings, cash, watchlist, prices, buy_limit=0.0):
+>>>>>>> run.py
     print("\n🎯 Generating recommendations with adjusted thresholds...")
     recommendations = []
-    all_tickers = list(holdings.keys()) + watchlist
+    # Tri des tickers par ordre de confiance pour priorisé le budget vers les tickers les plus confiants
+    watchlist_sorted = sorted(watchlist, key=lambda t: signals.get(t, {}).get("confidence", 0), reverse=True)
+    all_tickers = list(holdings.keys()) + watchlist_sorted
+
 
     BUY_THRESHOLD = 30
     SELL_THRESHOLD = 30
+
+    # Budget disponible pour les achats
+    # Si buy_limit est défini et > 0, on l'utilise comme plafond
+    # Sinon, on utilise le cash total
+    available_budget = buy_limit if buy_limit > 0 else cash
 
     for ticker in all_tickers:
         if ticker not in signals:
@@ -460,50 +482,53 @@ def generate_recommendations(signals, holdings, cash, watchlist, prices):
             rec["quantity"] = holdings[ticker]
             if direction == "down" and conf >= SELL_THRESHOLD:
                 rec["action"], rec["priority"] = "SELL", "HIGH"
-                rec["reasoning"] = (
-                    f"SELL: negative momentum ({direction}) with confidence {conf:.1f}%"
-                )
+                rec["reasoning"] = f"SELL: negative momentum ({direction}) with confidence {conf:.1f}%"
             elif direction == "up" and conf >= BUY_THRESHOLD:
                 rec["action"], rec["priority"] = "BUY", "HIGH"
-                rec["reasoning"] = (
-                    f"BUY: positive momentum ({direction}) with confidence {conf:.1f}%"
-                )
-            elif direction == "flat" or conf < SELL_THRESHOLD:
+                rec["reasoning"] = f"BUY: positive momentum ({direction}) with confidence {conf:.1f}%"
+            else:
                 rec["action"], rec["priority"] = "HOLD", "LOW"
-                rec["reasoning"] = (
-                    f"HOLD: {direction} direction, confidence {conf:.1f}%"
-                )
+                rec["reasoning"] = f"HOLD: {direction} direction, confidence {conf:.1f}%"
+
         elif ticker in watchlist:
             if direction == "down" and conf >= SELL_THRESHOLD:
                 rec["action"], rec["priority"] = "NOT_BUY", "HIGH"
-                rec["reasoning"] = (
-                    f"NOT_BUY: negative momentum ({direction}) with confidence {conf:.1f}%"
-                )
+                rec["reasoning"] = f"NOT_BUY: negative momentum ({direction}) with confidence {conf:.1f}%"
+
             elif direction == "up" and conf >= BUY_THRESHOLD:
-                rec["action"], rec["priority"] = "BUY", "HIGH"
-                alloc = min(cash * 0.30, 5000)
-                price = prices.get(ticker, 1) or 1
-                rec["quantity"] = round(alloc / price, 2)
-                rec["reasoning"] = (
-                    f"BUY: positive momentum ({direction}) with confidence {conf:.1f}%"
-                )
-            elif direction == "flat" or conf < BUY_THRESHOLD:
-                rec["action"], rec["priority"] = "WATCH", "MEDIUM"
-                rec["reasoning"] = (
-                    f"WATCH: {direction} direction, confidence {conf:.1f}%"
-                )
+                if available_budget <= 0:
+                    # Budget épuisé → on surveille sans acheter
+                    rec["action"], rec["priority"] = "WATCH", "MEDIUM"
+                    rec["reasoning"] = f"WATCH: budget buy_limit épuisé ({direction}, conf {conf:.1f}%)"
+                else:
+                    # Allocation par position : 30% du budget RESTANT, plafonné à 5000$
+                    alloc = min(available_budget * 0.30, 5000)
+                    price = prices.get(ticker, 1) or 1
+                    qty   = round(alloc / price, 2)
+
+                    if qty > 0:
+                        rec["action"], rec["priority"] = "BUY", "HIGH"
+                        rec["quantity"] = qty
+                        rec["reasoning"] = f"BUY: positive momentum ({direction}) with confidence {conf:.1f}%"
+                        available_budget -= alloc  # 🔑 On déduit du budget restant
+                        print(f"      💸 Budget restant après {ticker}: ${available_budget:.2f}")
+                    else:
+                        rec["action"], rec["priority"] = "WATCH", "MEDIUM"
+                        rec["reasoning"] = f"WATCH: prix trop élevé par rapport au budget restant"
+
             else:
-                rec["action"], rec["priority"] = "NOT_BUY", "LOW"
-                rec["reasoning"] = (
-                    f"Not buying: {direction} direction, confidence {conf:.1f}%"
-                )
+                rec["action"], rec["priority"] = "WATCH", "MEDIUM"
+                rec["reasoning"] = f"WATCH: {direction} direction, confidence {conf:.1f}%"
 
         print(
-            f"   🎯 {ticker}: {rec['action']:10} | dir={direction:5} | conf={conf:5.1f}% | score={score:5.2f} | disagree={disagreement:.2f}"
+            f"   🎯 {ticker}: {rec['action']:10} | dir={direction:5} | conf={conf:5.1f}% | "
+            f"score={score:5.2f} | disagree={disagreement:.2f}"
         )
-
         recommendations.append(rec)
+
+    print(f"\n   📊 Budget total utilisé: ${(buy_limit - available_budget):.2f} / ${buy_limit:.2f}")
     return recommendations
+
 
 
 def display_results(recommendations, portfolio_value, cash, count, start_time):
@@ -543,6 +568,7 @@ if __name__ == "__main__":
     unused_experts = get_debug_modes()
     holdings = get_holdings()
     cash = get_cash()
+    buy_limit = get_buy_limit()
     watchlist = get_watchlist()
     horizon = get_horizon()
 
