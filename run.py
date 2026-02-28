@@ -5,6 +5,8 @@ ULTIMATE TRADING SYSTEM - Professional Version with Supabase Integration
 Features: Complete tracking of all data sources, analyses, recommendations AND Dual-Section PDF Generation
 """
 
+import csv
+from datetime import datetime
 import time
 import re
 import json
@@ -23,10 +25,17 @@ from Config.settings import PERPLEXITY_API_KEY
 
 db = None
 
+def get_wallet_choice():
+    print("\nEnter the name of the wallet you want to use:")
+    wallet_name = input("Wallet Name: ").strip()
+    if not wallet_name:
+        wallet_name = "default"
+    return wallet_name
+
 
 # --- 0. DEBUG MODES ---
 def get_debug_modes():
-    print("\nDo you want to enable debug modes? (y/n)")
+    print("\nDo you want to enable debug modes? (y/N)")
     inp = input("Debug Mode: ").strip().lower()
     if inp == "y":
         print("- Do you want to use the News Expert? (y/n)")
@@ -323,7 +332,116 @@ def get_llm_reasoning(ticker, analysis_results):
         return f"Consensus based on technical and fundamental alignment."
 
 
+<<<<<<< run.py
+def export_prediction_csv(
+    recommendations, holdings, prices, cash, buy_limit, signals, wallet_name
+):
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    # --- Calcul de la richesse AVANT ---
+    portfolio_value_before = sum(holdings.get(t, 0) * prices.get(t, 0) for t in holdings)
+    total_wealth_before = portfolio_value_before + cash
+
+    # --- Simulation de la richesse APRÈS en appliquant les recommandations ---
+    cash_after = cash
+    holdings_after = dict(holdings)  # copie
+
+    for rec in recommendations:
+        ticker  = rec["ticker"]
+        action  = rec["action"]
+        qty     = rec.get("quantity", 0)
+        price   = prices.get(ticker, 0)
+
+        if action == "BUY":
+            cost = qty * price
+            cash_after -= cost
+            holdings_after[ticker] = holdings_after.get(ticker, 0) + qty
+
+        elif action == "SELL":
+            revenue = qty * price
+            cash_after += revenue
+            holdings_after[ticker] = holdings_after.get(ticker, 0) - qty
+            if holdings_after[ticker] <= 0:
+                del holdings_after[ticker]
+
+    portfolio_value_after = sum(holdings_after.get(t, 0) * prices.get(t, 0) for t in holdings_after)
+    total_wealth_after = portfolio_value_after + cash_after
+
+    # --- Construction des lignes CSV ---
+    rows = []
+
+    # Ligne de synthèse globale
+    rows.append({
+        "timestamp":             now,
+        "type":                  "SUMMARY",
+        "ticker":                "",
+        "signal_direction":      "",
+        "signal_confidence_%":   "",
+        "action":                "",
+        "qty_before":            "",
+        "value_before_$":        "",
+        "qty_after":             "",
+        "value_after_$":         "",
+        "cash_before_$":         round(cash, 2),
+        "cash_after_$":          round(cash_after, 2),
+        "portfolio_value_before_$": round(portfolio_value_before, 2),
+        "portfolio_value_after_$":  round(portfolio_value_after, 2),
+        "total_wealth_before_$": round(total_wealth_before, 2),
+        "total_wealth_after_$":  round(total_wealth_after, 2),
+        "buy_limit_$":           buy_limit if buy_limit is not None else "no limit",
+    })
+
+    # Une ligne par ticker
+    all_tickers = list(set(list(holdings.keys()) + [r["ticker"] for r in recommendations]))
+    for ticker in all_tickers:
+        rec = next((r for r in recommendations if r["ticker"] == ticker), {})
+        qty_before   = holdings.get(ticker, 0)
+        val_before   = round(qty_before * prices.get(ticker, 0), 2)
+        qty_after    = holdings_after.get(ticker, 0)
+        val_after    = round(qty_after  * prices.get(ticker, 0), 2)
+        sig          = signals.get(ticker, {})
+
+        rows.append({
+            "timestamp":             now,
+            "type":                  "POSITION",
+            "ticker":                ticker,
+            "signal_direction":      sig.get("final_direction", ""),
+            "signal_confidence_%":   round(sig.get("confidence", 0), 2),
+            "action":                rec.get("action", ""),
+            "qty_before":            qty_before,
+            "value_before_$":        val_before,
+            "qty_after":             qty_after,
+            "value_after_$":         val_after,
+            "cash_before_$":         "",
+            "cash_after_$":          "",
+            "portfolio_value_before_$": "",
+            "portfolio_value_after_$":  "",
+            "total_wealth_before_$": "",
+            "total_wealth_after_$":  "",
+            "buy_limit_$":           "",
+        })
+
+    # --- Écriture du CSV ---
+    fieldnames = list(rows[0].keys())
+    path = f"wallets/{wallet_name}/export_{now}.csv"
+    file_exists = os.path.isfile(path)
+
+    with open(path, "a", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        if not file_exists:
+            writer.writeheader()  # Header seulement à la première création
+        writer.writerows(rows)
+
+    print(f"✅ CSV exporté → {path}")
+    return path
+
+
+
 def generate_recommendations(signals, holdings, cash, watchlist, prices, buy_limit=0.0):
+    """Generate recommendations with adjusted thresholds for more actionable signals"""
+=======
+def generate_recommendations(signals, holdings, cash, watchlist, prices, buy_limit=0.0):
+>>>>>>> run.py
     print("\n🎯 Generating recommendations with adjusted thresholds...")
     recommendations = []
     # Tri des tickers par ordre de confiance pour priorisé le budget vers les tickers les plus confiants
@@ -443,6 +561,9 @@ if __name__ == "__main__":
         except Exception as e:
             print(f"❌ Failed to connect to Supabase: {e}")
 
+    wallet_name = get_wallet_choice()
+    os.makedirs("wallets", exist_ok=True)
+    os.makedirs(f"wallets/{wallet_name}", exist_ok=True) 
     unused_experts = [False, False, False, False]
     unused_experts = get_debug_modes()
     holdings = get_holdings()
@@ -472,6 +593,16 @@ if __name__ == "__main__":
 
         signals = extract_signals_from_results(expert_outputs)
         recs = generate_recommendations(signals, holdings, cash, watchlist, prices)
+
+        csv_path = export_prediction_csv(
+            recommendations=recs,
+            holdings=holdings,
+            prices=prices,
+            cash=cash,
+            buy_limit=0,
+            signals=signals,
+            wallet_name=wallet_name
+        )
 
         curr_val = sum(holdings[t] * prices.get(t, 0) for t in holdings)
         display_results(recs, curr_val, cash, len(all_tickers), start_time)
@@ -557,7 +688,7 @@ if __name__ == "__main__":
                     dec["price"] = prices[t]
 
             # Génération du PDF avec la nouvelle structure
-            pdf_path = generate_user_report(holdings, pdf_data, cash, prices)
+            pdf_path = generate_user_report(holdings, pdf_data, cash, prices, wallet_name)
             print(f"✅ SUCCÈS : Le rapport a été généré -> {pdf_path}")
 
         except Exception as e:
