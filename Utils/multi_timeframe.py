@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 import json
 from typing import Dict, List, Tuple, Optional
 from dataclasses import dataclass
-from perplexipy import PerplexityClient
+from perplexity import Perplexity
 from Config.settings import PERPLEXITY_API_KEY
 
 
@@ -32,7 +32,7 @@ class TimeframeAnalysis:
 
 class MultiTimeframeAnalyzer:
     def __init__(self):
-        self.client = PerplexityClient(key=PERPLEXITY_API_KEY)
+        self.client = Perplexity()
 
         # Define timeframes
         self.timeframes = {
@@ -441,8 +441,10 @@ class MultiTimeframeAnalyzer:
         """
 
         try:
-            response = self.client.query(prompt)
-            return response.strip()
+            response = self.client.chat.completions.create(
+                model="sonar", messages=[{"role": "user", "content": prompt}]
+            )
+            return response.choices[0].message.content.strip()
         except:
             return f"Multi-timeframe analysis shows {consensus_prediction} consensus with mixed timeframe signals."
 

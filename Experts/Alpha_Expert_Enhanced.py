@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 import pandas_ta as ta
-from perplexipy import PerplexityClient
+from perplexity import Perplexity
 from datetime import datetime, timedelta
 import requests
 from typing import Dict, List, Tuple
@@ -21,8 +21,7 @@ from Config.settings import PERPLEXITY_API_KEY
 _realtime_warning_shown = False
 
 # Perplexity Key
-key = PERPLEXITY_API_KEY
-client = PerplexityClient(key=key)
+client = Perplexity()
 
 # Database client
 _db = None
