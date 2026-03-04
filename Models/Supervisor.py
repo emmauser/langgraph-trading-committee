@@ -38,29 +38,53 @@ def supervisor_llm_decision(ticker, expert_outputs, days_horizon=5):
         )
         fund_data = expert_outputs.get("fundamental", expert_outputs.get("fund", ""))
 
+        has_news = bool(
+            news_data and "error" not in news_data.lower() and len(news_data) > 50
+        )
+        has_market = bool(
+            market_data
+            and "error" not in market_data.lower()
+            and "insufficient" not in market_data.lower()
+            and len(market_data) > 50
+        )
+        has_alpha = bool(
+            alpha_data
+            and "error" not in alpha_data.lower()
+            and "no price data" not in alpha_data.lower()
+            and len(alpha_data) > 50
+        )
+        has_fund = bool(
+            fund_data
+            and "error" not in fund_data.lower()
+            and "insufficient" not in fund_data.lower()
+            and len(fund_data) > 50
+        )
+
         prompt = f"""You are a senior portfolio supervisor analyzing {ticker} for the next {days_horizon} days.
 
-You have received analysis from 4 expert analysts:
+IMPORTANT: Only use the data provided below. If an expert says "Insufficient data", "Error", or "No price data found", treat that expert as providing NO USEFUL DATA - do NOT make up or hallucinate data.
 
---- NEWS EXPERT ANALYSIS ---
-{news_data}
+Available expert analyses:
 
---- MARKET EXPERT ANALYSIS ---
-{market_data}
+--- NEWS EXPERT ---
+{"[DATA UNAVAILABLE - no news found]" if not has_news else news_data}
 
---- ALPHA FACTORS EXPERT ANALYSIS ---
-{alpha_data}
+--- MARKET EXPERT ---
+{"[DATA UNAVAILABLE - no market data found]" if not has_market else market_data}
 
---- FUNDAMENTAL EXPERT ANALYSIS ---
-{fund_data}
+--- ALPHA FACTORS EXPERT ---
+{"[DATA UNAVAILABLE - no alpha data found]" if not has_alpha else alpha_data}
+
+--- FUNDAMENTAL EXPERT ---
+{"[DATA UNAVAILABLE - no fundamental data found]" if not has_fund else fund_data}
 
 TASK:
-Review ALL expert opinions above and make a final trading decision.
+Make a trading decision based ONLY on the available data above. If multiple experts have no data, be very cautious (low confidence). Do NOT invent data or analysis that was not provided.
 
 OUTPUT FORMAT (STRICT):
 Action: [BUY | SELL | HOLD]
 Confidence: [0-100%]
-Reasoning: [Brief explanation of your decision, max 2 sentences]
+Reasoning: [Brief explanation, max 2 sentences - ONLY mention experts that have valid data]
 Direction: [up | down | flat]
 """
 

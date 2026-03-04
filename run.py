@@ -94,16 +94,32 @@ def get_cash():
         return 0.0
 
 
-def get_buy_limit():
-    print("\nEnter your buy limit")
-    print(
-        "This is the maximum quantity that will be use from the available cash for buying stuff"
-    )
-    print("Press Enter if no buy limit")
-    try:
-        return float(input("Buy Limit: ").strip() or 0.0)
-    except:
-        return 0.0
+def get_buy_limit(total_cash):
+    print("\n=== MAX AMOUNT PER TRADE ===")
+    print(f"Available cash: ${total_cash:.2f}")
+
+    max_per_trade = 0.0
+    valid_input = False
+
+    while not valid_input:
+        try:
+            max_per_trade_input = input("Max amount per trade ($): ").strip()
+            if not max_per_trade_input:
+                max_per_trade = total_cash
+                valid_input = True
+            else:
+                max_per_trade = float(max_per_trade_input)
+                if max_per_trade > total_cash:
+                    print(
+                        f"❌ Error: Max per trade (${max_per_trade:.2f}) cannot exceed available cash (${total_cash:.2f})"
+                    )
+                    print("   Please enter a valid amount.")
+                else:
+                    valid_input = True
+        except ValueError:
+            print("❌ Error: Please enter a valid number")
+
+    return max_per_trade
 
 
 def get_watchlist():
@@ -478,19 +494,68 @@ def export_prediction_csv(
     return path
 
 
-def generate_recommendations(signals, holdings, cash, watchlist, prices, buy_limit=0.0):
+def generate_recommendations(
+    signals,
+    holdings,
+    cash,
+    watchlist,
+    prices,
+    max_per_trade=0.0,
+):
     """
     Generate recommendations directly from Supervisor LLM decision.
-    No thresholds, no voting - just use the action from the Supervisor LLM.
+
+    Logic:
+    - Skip tickers with no valid price data
+    - For WATCHLIST tickers with BUY signal: allocate budget normally
+    - For HOLDINGS with UP direction: buy more (30% of normal allocation)
+    - For HOLDINGS with DOWN direction: sell 20-30% of holdings
     """
     print("\n🎯 Generating recommendations from Supervisor LLM...")
-    recommendations = []
-    watchlist_sorted = sorted(
-        watchlist, key=lambda t: signals.get(t, {}).get("confidence", 0), reverse=True
-    )
-    all_tickers = list(holdings.keys()) + watchlist_sorted
+    print(f"   💰 Budget: max ${max_per_trade:.2f} per trade, ${cash:.2f} total")
 
-    available_budget = buy_limit if buy_limit > 0 else cash
+    recommendations = []
+
+    valid_holdings = {t: qty for t, qty in holdings.items() if prices.get(t, 0) > 0}
+    valid_watchlist = [t for t in watchlist if prices.get(t, 0) > 0]
+
+    invalid_tickers = set(holdings.keys()) - set(valid_holdings.keys())
+    if invalid_tickers:
+        print(f"   ⚠️ Skipping invalid tickers (no price data): {invalid_tickers}")
+
+    watchlist_sorted = sorted(
+        valid_watchlist,
+        key=lambda t: signals.get(t, {}).get("confidence", 0),
+        reverse=True,
+    )
+    all_tickers = list(valid_holdings.keys()) + watchlist_sorted
+
+    available_budget = cash
+
+    buy_signals = []
+    for ticker in watchlist_sorted:
+        if ticker not in signals:
+            continue
+        data = signals[ticker]
+        llm_action = data.get("action", "HOLD")
+
+        if llm_action == "BUY":
+            buy_signals.append(ticker)
+
+    num_buy_signals = len(buy_signals)
+
+    if num_buy_signals > 0 and available_budget > 0:
+        max_per_trade_effective = (
+            max_per_trade if max_per_trade > 0 else available_budget
+        )
+        base_allocation = min(
+            available_budget / num_buy_signals, max_per_trade_effective
+        )
+    else:
+        base_allocation = 0
+
+    remaining_budget = available_budget
+    holdings_buy_allocation = base_allocation * 0.30
 
     for ticker in all_tickers:
         if ticker not in signals:
@@ -501,6 +566,10 @@ def generate_recommendations(signals, holdings, cash, watchlist, prices, buy_lim
         llm_action = data.get("action", "HOLD")
         reasoning = data.get("reasoning", "")
 
+        price = prices.get(ticker, 0)
+        if not price or price <= 0:
+            continue
+
         rec = {
             "ticker": ticker,
             "action": llm_action,
@@ -509,24 +578,63 @@ def generate_recommendations(signals, holdings, cash, watchlist, prices, buy_lim
             "priority": "HIGH" if llm_action in ["BUY", "SELL"] else "LOW",
             "reasoning": reasoning or f"Supervisor LLM: {llm_action}",
             "quantity": 0,
+            "investment_amount": 0.0,
+            "shares_to_sell": 0,
         }
 
-        if ticker in holdings:
-            rec["quantity"] = holdings[ticker]
+        if ticker in valid_holdings:
+            rec["quantity"] = valid_holdings[ticker]
 
-        elif ticker in watchlist and llm_action == "BUY":
-            if available_budget > 0:
-                alloc = min(available_budget * 0.30, 5000)
-                price = prices.get(ticker, 1) or 1
-                qty = round(alloc / price, 2)
+            if (
+                direction == "up"
+                and llm_action == "BUY"
+                and remaining_budget > holdings_buy_allocation
+            ):
+                actual_alloc = min(remaining_budget, holdings_buy_allocation)
+                qty = round(actual_alloc / price, 2)
                 if qty > 0:
-                    rec["quantity"] = qty
-                    available_budget -= alloc
+                    rec["action"] = "BUY_MORE"
+                    rec["quantity"] = valid_holdings[ticker] + qty
+                    rec["investment_amount"] = round(qty * price, 2)
+                    remaining_budget -= rec["investment_amount"]
+
+            elif direction == "down" and llm_action == "SELL":
+                sell_pct = 0.25
+                shares_to_sell = round(valid_holdings[ticker] * sell_pct)
+                if shares_to_sell > 0:
+                    rec["action"] = "SELL_PARTIAL"
+                    rec["quantity"] = valid_holdings[ticker] - shares_to_sell
+                    rec["shares_to_sell"] = shares_to_sell
+
+        elif (
+            ticker in watchlist_sorted and llm_action == "BUY" and remaining_budget > 0
+        ):
+            actual_allocation = min(remaining_budget, base_allocation)
+            qty = round(actual_allocation / price, 2)
+
+            if qty > 0:
+                rec["quantity"] = qty
+                rec["investment_amount"] = round(qty * price, 2)
+                remaining_budget -= rec["investment_amount"]
+
+        action_display = rec["action"]
+        extra_info = ""
+        if rec["action"] == "BUY_MORE":
+            extra_info = f" | +{rec.get('quantity', 0) - valid_holdings.get(ticker, 0):.2f} shares (${rec.get('investment_amount', 0):.2f})"
+        elif rec["action"] == "SELL_PARTIAL":
+            extra_info = f" | sell {rec.get('shares_to_sell', 0)} shares"
+        elif rec.get("investment_amount", 0) > 0:
+            extra_info = f" | invest: ${rec.get('investment_amount', 0):.2f}"
 
         print(
-            f"   🎯 {ticker}: {rec['action']:10} | dir={direction:5} | conf={conf:5.1f}%"
+            f"   🎯 {ticker}: {action_display:10} | dir={direction:5} | conf={conf:5.1f}%{extra_info}"
         )
         recommendations.append(rec)
+
+    total_invested = sum(r.get("investment_amount", 0) for r in recommendations)
+    print(
+        f"\n   📊 Total invested: ${total_invested:.2f} / ${available_budget:.2f} | Remaining: ${remaining_budget:.2f}"
+    )
 
     return recommendations
 
@@ -568,7 +676,7 @@ if __name__ == "__main__":
     unused_experts = get_debug_modes()
     holdings = get_holdings()
     cash = get_cash()
-    buy_limit = get_buy_limit()
+    max_per_trade = get_buy_limit(cash)
     watchlist = get_watchlist()
     horizon = get_horizon()
 
@@ -595,14 +703,21 @@ if __name__ == "__main__":
             expert_outputs,
             expert_text_results=results,
         )
-        recs = generate_recommendations(signals, holdings, cash, watchlist, prices)
+        recs = generate_recommendations(
+            signals,
+            holdings,
+            cash,
+            watchlist,
+            prices,
+            max_per_trade,
+        )
 
         csv_path = export_prediction_csv(
             recommendations=recs,
             holdings=holdings,
             prices=prices,
             cash=cash,
-            buy_limit=0,
+            buy_limit=max_per_trade,
             signals=signals,
             wallet_name=wallet_name,
         )
