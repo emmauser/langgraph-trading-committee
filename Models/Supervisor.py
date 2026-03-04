@@ -17,6 +17,110 @@ from Experts.Fundemental_Expert import get_fundamental_analysis
 # Perplexity Key
 client = Perplexity()
 
+
+def supervisor_llm_decision(ticker, expert_outputs, days_horizon=5):
+    """
+    Supervisor LLM that analyzes all 4 expert outputs and generates a final trading decision.
+
+    Args:
+        ticker: Stock ticker symbol
+        expert_outputs: Dict with keys 'news', 'market', 'alpha', 'fund' containing expert analysis results
+        days_horizon: Prediction horizon in days
+
+    Returns:
+        Dict with 'action' (BUY/SELL/HOLD), 'confidence', 'reasoning', 'direction'
+    """
+    try:
+        news_data = expert_outputs.get("news", "")
+        market_data = expert_outputs.get("market", "")
+        alpha_data = expert_outputs.get(
+            "alpha_enhanced", expert_outputs.get("alpha", "")
+        )
+        fund_data = expert_outputs.get("fundamental", expert_outputs.get("fund", ""))
+
+        prompt = f"""You are a senior portfolio supervisor analyzing {ticker} for the next {days_horizon} days.
+
+You have received analysis from 4 expert analysts:
+
+--- NEWS EXPERT ANALYSIS ---
+{news_data}
+
+--- MARKET EXPERT ANALYSIS ---
+{market_data}
+
+--- ALPHA FACTORS EXPERT ANALYSIS ---
+{alpha_data}
+
+--- FUNDAMENTAL EXPERT ANALYSIS ---
+{fund_data}
+
+TASK:
+Review ALL expert opinions above and make a final trading decision.
+
+OUTPUT FORMAT (STRICT):
+Action: [BUY | SELL | HOLD]
+Confidence: [0-100%]
+Reasoning: [Brief explanation of your decision, max 2 sentences]
+Direction: [up | down | flat]
+"""
+
+        response = client.chat.completions.create(
+            model="sonar", messages=[{"role": "user", "content": prompt}]
+        )
+
+        result_text = response.choices[0].message.content.strip()
+
+        action = "HOLD"
+        confidence = 50.0
+        reasoning = "No clear signal from experts"
+        direction = "flat"
+
+        for line in result_text.split("\n"):
+            line_lower = line.lower().strip()
+            if line_lower.startswith("action:"):
+                action_text = line.split(":", 1)[1].strip().upper()
+                if "BUY" in action_text:
+                    action = "BUY"
+                elif "SELL" in action_text:
+                    action = "SELL"
+                else:
+                    action = "HOLD"
+            elif line_lower.startswith("confidence:"):
+                try:
+                    conf_str = line.split(":", 1)[1].strip().replace("%", "")
+                    confidence = float(conf_str)
+                except:
+                    pass
+            elif line_lower.startswith("reasoning:"):
+                reasoning = line.split(":", 1)[1].strip()
+            elif line_lower.startswith("direction:"):
+                dir_text = line.split(":", 1)[1].strip().lower()
+                if "up" in dir_text:
+                    direction = "up"
+                elif "down" in dir_text:
+                    direction = "down"
+                else:
+                    direction = "flat"
+
+        return {
+            "action": action,
+            "confidence": confidence,
+            "reasoning": reasoning,
+            "direction": direction,
+            "raw_response": result_text,
+        }
+
+    except Exception as e:
+        print(f"⚠️ Supervisor LLM error for {ticker}: {e}")
+        return {
+            "action": "HOLD",
+            "confidence": 0.0,
+            "reasoning": f"Error in supervisor: {str(e)}",
+            "direction": "flat",
+            "raw_response": "",
+        }
+
+
 # --- LOGIQUE BASE DE DONNÉES (SUPABASE) ---
 _db = None
 
@@ -227,7 +331,9 @@ def generate_user_report(current_holdings, data_llm, cash_initial, prices, walle
 
     # SAUVEGARDE
     os.makedirs("wallets/" + wallet_name + "/Rapports_Utilisateurs", exist_ok=True)
-    filename = f"wallets/{wallet_name}/Rapports_Utilisateurs/Bilan_Richesse_{timestamp}.pdf"
+    filename = (
+        f"wallets/{wallet_name}/Rapports_Utilisateurs/Bilan_Richesse_{timestamp}.pdf"
+    )
     pdf.output(filename)
     return filename
 
