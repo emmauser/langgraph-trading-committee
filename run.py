@@ -332,7 +332,6 @@ def get_llm_reasoning(ticker, analysis_results):
         return f"Consensus based on technical and fundamental alignment."
 
 
-<<<<<<< run.py
 def export_prediction_csv(
     recommendations, holdings, prices, cash, buy_limit, signals, wallet_name
 ):
@@ -439,9 +438,6 @@ def export_prediction_csv(
 
 def generate_recommendations(signals, holdings, cash, watchlist, prices, buy_limit=0.0):
     """Generate recommendations with adjusted thresholds for more actionable signals"""
-=======
-def generate_recommendations(signals, holdings, cash, watchlist, prices, buy_limit=0.0):
->>>>>>> run.py
     print("\n🎯 Generating recommendations with adjusted thresholds...")
     recommendations = []
     # Tri des tickers par ordre de confiance pour priorisé le budget vers les tickers les plus confiants
