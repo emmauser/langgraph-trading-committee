@@ -280,17 +280,34 @@ def extract_signals_from_results(
 
     signals = {}
     for ticker, predictions in expert_outputs.items():
-        if debug:
-            print(f"\n   === {ticker} Expert Inputs ===")
-            for expert, data in predictions.items():
-                conf = data.get("confidence", 0)
-                if conf > 1:
-                    conf = conf / 100.0
-                print(
-                    f"      {expert:15}: dir={data.get('direction'):5}, conf={conf:.2f}"
-                )
-
         raw_expert_texts = expert_text_results.get(ticker, {})
+
+        if debug:
+            print(f"\n{'=' * 60}")
+            print(f"   📊 {ticker} - EXPERT ANALYSIS")
+            print(f"{'=' * 60}")
+
+            expert_names = {
+                "news": "📰 NEWS EXPERT",
+                "market": "📈 MARKET EXPERT",
+                "alpha_enhanced": "🧠 ALPHA EXPERT",
+                "alpha": "🧠 ALPHA EXPERT",
+                "fundamental": "💰 FUNDAMENTAL EXPERT",
+            }
+
+            for expert_key, expert_name in expert_names.items():
+                expert_text = raw_expert_texts.get(expert_key, "")
+                if expert_text:
+                    print(f"\n{expert_name}:")
+                    print(f"{'-' * 50}")
+                    print(expert_text[:2000])
+                    if len(expert_text) > 2000:
+                        print(f"... (truncated)")
+
+            print(f"\n{'=' * 60}")
+            print(f"   🎯 SUPERVISOR DECISION")
+            print(f"{'=' * 60}")
+
         supervisor_result = supervisor_llm_decision(
             ticker=ticker,
             expert_outputs=raw_expert_texts,
@@ -310,9 +327,11 @@ def extract_signals_from_results(
             "available_experts": list(predictions.keys()),
         }
 
-        print(f"   📊 {ticker}: {action:5} | {direction:5} (conf: {confidence:5.1f}%)")
+        print(
+            f"   ✅ Decision: {action:5} | Direction: {direction:5} | Confidence: {confidence:5.1f}%"
+        )
         if reasoning:
-            print(f"      💡 Reasoning: {reasoning[:150]}...")
+            print(f"   💡 Reasoning: {reasoning}")
 
     return signals
 
