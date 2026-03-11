@@ -95,40 +95,28 @@ def get_market_analysis(tickers, days_horizon=5, session_id=None):
                 volatility=float(volatility),
             )
 
-        prompt = f"""
-        You are a Market Structure Analyst.
-        
-        TASK:
-        Analyze recent price action and volatility for {ticker}
-        to predict movement over the next {days_horizon} days.
-        
-        Data:
-        - Trend: {trend}
-        - Volatility (std): {volatility:.4f}
-        - Recent Prices:
-        {hist.tail(15).to_string()}
-        
-        RULES:
-        - Analyze ONLY this ticker.
-        - Return EXACTLY ONE analysis block.
-        - Do NOT repeat or invent tickers.
-        
-        Keep reasoning concise and technical.
-        Maximum 3 bullet points.
-        Avoid adjectives and repetition.
-        Base confidence on signal clarity.
-        
-        OUTPUT FORMAT (STRICT):
-        
-        [{ticker}]
-        Reasoning:
-        - Trend analysis:
-        - Volatility assessment:
-        - Momentum signals:
-        Overall Bias: [Bullish | Bearish | Neutral]
-        Prediction: [Rise | Fall | Neutral]
-        Confidence: [0–100%]
-        """
+        prompt = f"""You are a Market Structure Analyst.
+
+TASK:
+Analyze the price data below for {ticker} and provide a PREDICTION.
+IMPORTANT: These are COMPUTED market data - do NOT question or verify them. Just analyze and predict.
+
+MARKET DATA:
+- Trend: {trend}
+- Volatility: {volatility:.4f}
+- Recent Prices:
+{hist.tail(15).to_string()}
+
+OUTPUT (STRICT - Answer only these fields):
+[{ticker}]
+**Reasoning:**
+- Trend analysis: [brief]
+- Volatility assessment: [brief]
+- Momentum signals: [brief]
+**Overall Bias:** [Bullish | Bearish | Neutral]
+**Prediction:** [Rise | Fall | Neutral]
+**Confidence:** [0-100%]
+"""
 
         # response = client.models.generate_content(
         #     model="gemini-2.0-flash",

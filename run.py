@@ -25,6 +25,7 @@ from Config.settings import PERPLEXITY_API_KEY
 
 db = None
 
+
 def get_wallet_choice():
     print("\nEnter the name of the wallet you want to use:")
     wallet_name = input("Wallet Name: ").strip()
@@ -93,14 +94,32 @@ def get_cash():
         return 0.0
 
 
-def get_buy_limit():
-    print("\nEnter your buy limit")
-    print("This is the maximum quantity that will be use from the available cash for buying stuff")
-    print("Press Enter if no buy limit")
-    try:
-        return float(input("Buy Limit: ").strip() or 0.0)
-    except:
-        return 0.0
+def get_buy_limit(total_cash):
+    print("\n=== MAX AMOUNT PER TRADE ===")
+    print(f"Available cash: ${total_cash:.2f}")
+
+    max_per_trade = 0.0
+    valid_input = False
+
+    while not valid_input:
+        try:
+            max_per_trade_input = input("Max amount per trade ($): ").strip()
+            if not max_per_trade_input:
+                max_per_trade = total_cash
+                valid_input = True
+            else:
+                max_per_trade = float(max_per_trade_input)
+                if max_per_trade > total_cash:
+                    print(
+                        f"❌ Error: Max per trade (${max_per_trade:.2f}) cannot exceed available cash (${total_cash:.2f})"
+                    )
+                    print("   Please enter a valid amount.")
+                else:
+                    valid_input = True
+        except ValueError:
+            print("❌ Error: Please enter a valid number")
+
+    return max_per_trade
 
 
 def get_watchlist():
@@ -259,46 +278,76 @@ def parse_expert_output(text, ticker):
         return {"direction": "flat", "confidence": 0.5}
 
 
-def extract_signals_from_results(expert_outputs, debug: bool = True):
-    print("\n🧠 Extracting signals from expert outputs (Stacking Ensemble v2)...")
+def extract_signals_from_results(
+    expert_outputs, expert_text_results=None, debug: bool = True
+):
+    """
+    Extract trading signals using Supervisor LLM.
 
-    from Utils.ensemble_weights import ensemble_weights
+    The Supervisor LLM receives the full analysis from all 4 expert LLMs
+    and generates the final BUY/SELL/HOLD decision.
+    """
+    print("\n🧠 Extracting signals using Supervisor LLM...")
+
+    from Models.Supervisor import supervisor_llm_decision
+
+    if expert_text_results is None:
+        expert_text_results = {}
 
     signals = {}
     for ticker, predictions in expert_outputs.items():
-        if debug:
-            print(f"\n   === {ticker} Expert Inputs ===")
-            for expert, data in predictions.items():
-                conf = data.get("confidence", 0)
-                if conf > 1:
-                    conf = conf / 100.0
-                print(
-                    f"      {expert:15}: dir={data.get('direction'):5}, conf={conf:.2f}"
-                )
+        raw_expert_texts = expert_text_results.get(ticker, {})
 
-        result = ensemble_weights.stacking_ensemble(
-            expert_outputs=predictions,
+        if debug:
+            print(f"\n{'=' * 60}")
+            print(f"   📊 {ticker} - EXPERT ANALYSIS")
+            print(f"{'=' * 60}")
+
+            expert_names = {
+                "news": "📰 NEWS EXPERT",
+                "market": "📈 MARKET EXPERT",
+                "alpha_enhanced": "🧠 ALPHA EXPERT",
+                "alpha": "🧠 ALPHA EXPERT",
+                "fundamental": "💰 FUNDAMENTAL EXPERT",
+            }
+
+            for expert_key, expert_name in expert_names.items():
+                expert_text = raw_expert_texts.get(expert_key, "")
+                if expert_text:
+                    print(f"\n{expert_name}:")
+                    print(f"{'-' * 50}")
+                    print(expert_text[:2000])
+                    if len(expert_text) > 2000:
+                        print(f"... (truncated)")
+
+            print(f"\n{'=' * 60}")
+            print(f"   🎯 SUPERVISOR DECISION")
+            print(f"{'=' * 60}")
+
+        supervisor_result = supervisor_llm_decision(
             ticker=ticker,
+            expert_outputs=raw_expert_texts,
+            days_horizon=5,
         )
 
+        action = supervisor_result.get("action", "HOLD")
+        direction = supervisor_result.get("direction", "flat")
+        confidence = supervisor_result.get("confidence", 50.0)
+        reasoning = supervisor_result.get("reasoning", "")
+
         signals[ticker] = {
-            "final_direction": result["final_direction"],
-            "confidence": result["confidence"],
-            "weighted_score": result["weighted_score"],
-            "disagreement_score": result["disagreement_score"],
-            "expert_weights": result["expert_weights"],
-            "override_applied": result["override_applied"],
-            "override_reason": result.get("override_reason"),
-            "available_experts": result.get("available_experts", []),
+            "final_direction": direction,
+            "confidence": confidence,
+            "action": action,
+            "reasoning": reasoning,
+            "available_experts": list(predictions.keys()),
         }
 
         print(
-            f"   📊 {ticker}: {result['final_direction']:5} "
-            f"(conf: {result['confidence']:5.1f}%, score: {result['weighted_score']:5.2f}, "
-            f"disagree: {result['disagreement_score']:.2f})"
+            f"   ✅ Decision: {action:5} | Direction: {direction:5} | Confidence: {confidence:5.1f}%"
         )
-        if result.get("override_applied"):
-            print(f"      ⚠️ Override: {result.get('override_reason')}")
+        if reasoning:
+            print(f"   💡 Reasoning: {reasoning}")
 
     return signals
 
@@ -338,7 +387,9 @@ def export_prediction_csv(
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     # --- Calcul de la richesse AVANT ---
-    portfolio_value_before = sum(holdings.get(t, 0) * prices.get(t, 0) for t in holdings)
+    portfolio_value_before = sum(
+        holdings.get(t, 0) * prices.get(t, 0) for t in holdings
+    )
     total_wealth_before = portfolio_value_before + cash
 
     # --- Simulation de la richesse APRÈS en appliquant les recommandations ---
@@ -346,10 +397,10 @@ def export_prediction_csv(
     holdings_after = dict(holdings)  # copie
 
     for rec in recommendations:
-        ticker  = rec["ticker"]
-        action  = rec["action"]
-        qty     = rec.get("quantity", 0)
-        price   = prices.get(ticker, 0)
+        ticker = rec["ticker"]
+        action = rec["action"]
+        qty = rec.get("quantity", 0)
+        price = prices.get(ticker, 0)
 
         if action == "BUY":
             cost = qty * price
@@ -363,62 +414,70 @@ def export_prediction_csv(
             if holdings_after[ticker] <= 0:
                 del holdings_after[ticker]
 
-    portfolio_value_after = sum(holdings_after.get(t, 0) * prices.get(t, 0) for t in holdings_after)
+    portfolio_value_after = sum(
+        holdings_after.get(t, 0) * prices.get(t, 0) for t in holdings_after
+    )
     total_wealth_after = portfolio_value_after + cash_after
 
     # --- Construction des lignes CSV ---
     rows = []
 
     # Ligne de synthèse globale
-    rows.append({
-        "timestamp":             now,
-        "type":                  "SUMMARY",
-        "ticker":                "",
-        "signal_direction":      "",
-        "signal_confidence_%":   "",
-        "action":                "",
-        "qty_before":            "",
-        "value_before_$":        "",
-        "qty_after":             "",
-        "value_after_$":         "",
-        "cash_before_$":         round(cash, 2),
-        "cash_after_$":          round(cash_after, 2),
-        "portfolio_value_before_$": round(portfolio_value_before, 2),
-        "portfolio_value_after_$":  round(portfolio_value_after, 2),
-        "total_wealth_before_$": round(total_wealth_before, 2),
-        "total_wealth_after_$":  round(total_wealth_after, 2),
-        "buy_limit_$":           buy_limit if buy_limit is not None else "no limit",
-    })
+    rows.append(
+        {
+            "timestamp": now,
+            "type": "SUMMARY",
+            "ticker": "",
+            "signal_direction": "",
+            "signal_confidence_%": "",
+            "action": "",
+            "qty_before": "",
+            "value_before_$": "",
+            "qty_after": "",
+            "value_after_$": "",
+            "cash_before_$": round(cash, 2),
+            "cash_after_$": round(cash_after, 2),
+            "portfolio_value_before_$": round(portfolio_value_before, 2),
+            "portfolio_value_after_$": round(portfolio_value_after, 2),
+            "total_wealth_before_$": round(total_wealth_before, 2),
+            "total_wealth_after_$": round(total_wealth_after, 2),
+            "buy_limit_$": buy_limit if buy_limit is not None else "no limit",
+        }
+    )
 
     # Une ligne par ticker
-    all_tickers = list(set(list(holdings.keys()) + [r["ticker"] for r in recommendations]))
+    all_tickers = list(
+        set(list(holdings.keys()) + [r["ticker"] for r in recommendations])
+    )
     for ticker in all_tickers:
         rec = next((r for r in recommendations if r["ticker"] == ticker), {})
-        qty_before   = holdings.get(ticker, 0)
-        val_before   = round(qty_before * prices.get(ticker, 0), 2)
-        qty_after    = holdings_after.get(ticker, 0)
-        val_after    = round(qty_after  * prices.get(ticker, 0), 2)
-        sig          = signals.get(ticker, {})
+        qty_before = holdings.get(ticker, 0)
+        val_before = round(qty_before * prices.get(ticker, 0), 2)
+        qty_after = holdings_after.get(ticker, 0)
+        val_after = round(qty_after * prices.get(ticker, 0), 2)
+        sig = signals.get(ticker, {})
 
-        rows.append({
-            "timestamp":             now,
-            "type":                  "POSITION",
-            "ticker":                ticker,
-            "signal_direction":      sig.get("final_direction", ""),
-            "signal_confidence_%":   round(sig.get("confidence", 0), 2),
-            "action":                rec.get("action", ""),
-            "qty_before":            qty_before,
-            "value_before_$":        val_before,
-            "qty_after":             qty_after,
-            "value_after_$":         val_after,
-            "cash_before_$":         "",
-            "cash_after_$":          "",
-            "portfolio_value_before_$": "",
-            "portfolio_value_after_$":  "",
-            "total_wealth_before_$": "",
-            "total_wealth_after_$":  "",
-            "buy_limit_$":           "",
-        })
+        rows.append(
+            {
+                "timestamp": now,
+                "type": "POSITION",
+                "ticker": ticker,
+                "signal_direction": sig.get("final_direction", ""),
+                "signal_confidence_%": round(sig.get("confidence", 0), 2),
+                "action": rec.get("action", ""),
+                "qty_before": qty_before,
+                "value_before_$": val_before,
+                "qty_after": qty_after,
+                "value_after_$": val_after,
+                "cash_before_$": "",
+                "cash_after_$": "",
+                "portfolio_value_before_$": "",
+                "portfolio_value_after_$": "",
+                "total_wealth_before_$": "",
+                "total_wealth_after_$": "",
+                "buy_limit_$": "",
+            }
+        )
 
     # --- Écriture du CSV ---
     fieldnames = list(rows[0].keys())
@@ -435,23 +494,68 @@ def export_prediction_csv(
     return path
 
 
+def generate_recommendations(
+    signals,
+    holdings,
+    cash,
+    watchlist,
+    prices,
+    max_per_trade=0.0,
+):
+    """
+    Generate recommendations directly from Supervisor LLM decision.
 
-def generate_recommendations(signals, holdings, cash, watchlist, prices, buy_limit=0.0):
-    """Generate recommendations with adjusted thresholds for more actionable signals"""
-    print("\n🎯 Generating recommendations with adjusted thresholds...")
+    Logic:
+    - Skip tickers with no valid price data
+    - For WATCHLIST tickers with BUY signal: allocate budget normally
+    - For HOLDINGS with UP direction: buy more (30% of normal allocation)
+    - For HOLDINGS with DOWN direction: sell 20-30% of holdings
+    """
+    print("\n🎯 Generating recommendations from Supervisor LLM...")
+    print(f"   💰 Budget: max ${max_per_trade:.2f} per trade, ${cash:.2f} total")
+
     recommendations = []
-    # Tri des tickers par ordre de confiance pour priorisé le budget vers les tickers les plus confiants
-    watchlist_sorted = sorted(watchlist, key=lambda t: signals.get(t, {}).get("confidence", 0), reverse=True)
-    all_tickers = list(holdings.keys()) + watchlist_sorted
 
+    valid_holdings = {t: qty for t, qty in holdings.items() if prices.get(t, 0) > 0}
+    valid_watchlist = [t for t in watchlist if prices.get(t, 0) > 0]
 
-    BUY_THRESHOLD = 30
-    SELL_THRESHOLD = 30
+    invalid_tickers = set(holdings.keys()) - set(valid_holdings.keys())
+    if invalid_tickers:
+        print(f"   ⚠️ Skipping invalid tickers (no price data): {invalid_tickers}")
 
-    # Budget disponible pour les achats
-    # Si buy_limit est défini et > 0, on l'utilise comme plafond
-    # Sinon, on utilise le cash total
-    available_budget = buy_limit if buy_limit > 0 else cash
+    watchlist_sorted = sorted(
+        valid_watchlist,
+        key=lambda t: signals.get(t, {}).get("confidence", 0),
+        reverse=True,
+    )
+    all_tickers = list(valid_holdings.keys()) + watchlist_sorted
+
+    available_budget = cash
+
+    buy_signals = []
+    for ticker in watchlist_sorted:
+        if ticker not in signals:
+            continue
+        data = signals[ticker]
+        llm_action = data.get("action", "HOLD")
+
+        if llm_action == "BUY":
+            buy_signals.append(ticker)
+
+    num_buy_signals = len(buy_signals)
+
+    if num_buy_signals > 0 and available_budget > 0:
+        max_per_trade_effective = (
+            max_per_trade if max_per_trade > 0 else available_budget
+        )
+        base_allocation = min(
+            available_budget / num_buy_signals, max_per_trade_effective
+        )
+    else:
+        base_allocation = 0
+
+    remaining_budget = available_budget
+    holdings_buy_allocation = base_allocation * 0.30
 
     for ticker in all_tickers:
         if ticker not in signals:
@@ -459,72 +563,80 @@ def generate_recommendations(signals, holdings, cash, watchlist, prices, buy_lim
         data = signals[ticker]
         direction = data.get("final_direction", "flat")
         conf = data.get("confidence", 0.0)
-        score = data.get("weighted_score", 0.0)
-        disagreement = data.get("disagreement_score", 0.0)
+        llm_action = data.get("action", "HOLD")
+        reasoning = data.get("reasoning", "")
+
+        price = prices.get(ticker, 0)
+        if not price or price <= 0:
+            continue
 
         rec = {
             "ticker": ticker,
-            "action": "HOLD",
+            "action": llm_action,
             "direction": direction,
             "confidence": conf,
-            "score": score,
-            "disagreement": disagreement,
-            "priority": "LOW",
-            "reasoning": "Standard holding",
+            "priority": "HIGH" if llm_action in ["BUY", "SELL"] else "LOW",
+            "reasoning": reasoning or f"Supervisor LLM: {llm_action}",
             "quantity": 0,
+            "investment_amount": 0.0,
+            "shares_to_sell": 0,
         }
 
-        if ticker in holdings:
-            rec["quantity"] = holdings[ticker]
-            if direction == "down" and conf >= SELL_THRESHOLD:
-                rec["action"], rec["priority"] = "SELL", "HIGH"
-                rec["reasoning"] = f"SELL: negative momentum ({direction}) with confidence {conf:.1f}%"
-            elif direction == "up" and conf >= BUY_THRESHOLD:
-                rec["action"], rec["priority"] = "BUY", "HIGH"
-                rec["reasoning"] = f"BUY: positive momentum ({direction}) with confidence {conf:.1f}%"
-            else:
-                rec["action"], rec["priority"] = "HOLD", "LOW"
-                rec["reasoning"] = f"HOLD: {direction} direction, confidence {conf:.1f}%"
+        if ticker in valid_holdings:
+            rec["quantity"] = valid_holdings[ticker]
 
-        elif ticker in watchlist:
-            if direction == "down" and conf >= SELL_THRESHOLD:
-                rec["action"], rec["priority"] = "NOT_BUY", "HIGH"
-                rec["reasoning"] = f"NOT_BUY: negative momentum ({direction}) with confidence {conf:.1f}%"
+            if (
+                direction == "up"
+                and llm_action == "BUY"
+                and remaining_budget > holdings_buy_allocation
+            ):
+                actual_alloc = min(remaining_budget, holdings_buy_allocation)
+                qty = round(actual_alloc / price, 2)
+                if qty > 0:
+                    rec["action"] = "BUY_MORE"
+                    rec["quantity"] = valid_holdings[ticker] + qty
+                    rec["investment_amount"] = round(qty * price, 2)
+                    remaining_budget -= rec["investment_amount"]
 
-            elif direction == "up" and conf >= BUY_THRESHOLD:
-                if available_budget <= 0:
-                    # Budget épuisé → on surveille sans acheter
-                    rec["action"], rec["priority"] = "WATCH", "MEDIUM"
-                    rec["reasoning"] = f"WATCH: budget buy_limit épuisé ({direction}, conf {conf:.1f}%)"
-                else:
-                    # Allocation par position : 30% du budget RESTANT, plafonné à 5000$
-                    alloc = min(available_budget * 0.30, 5000)
-                    price = prices.get(ticker, 1) or 1
-                    qty   = round(alloc / price, 2)
+            elif direction == "down" and llm_action == "SELL":
+                sell_pct = 0.25
+                shares_to_sell = round(valid_holdings[ticker] * sell_pct)
+                if shares_to_sell > 0:
+                    rec["action"] = "SELL_PARTIAL"
+                    rec["quantity"] = valid_holdings[ticker] - shares_to_sell
+                    rec["shares_to_sell"] = shares_to_sell
 
-                    if qty > 0:
-                        rec["action"], rec["priority"] = "BUY", "HIGH"
-                        rec["quantity"] = qty
-                        rec["reasoning"] = f"BUY: positive momentum ({direction}) with confidence {conf:.1f}%"
-                        available_budget -= alloc  # 🔑 On déduit du budget restant
-                        print(f"      💸 Budget restant après {ticker}: ${available_budget:.2f}")
-                    else:
-                        rec["action"], rec["priority"] = "WATCH", "MEDIUM"
-                        rec["reasoning"] = f"WATCH: prix trop élevé par rapport au budget restant"
+        elif (
+            ticker in watchlist_sorted and llm_action == "BUY" and remaining_budget > 0
+        ):
+            actual_allocation = min(remaining_budget, base_allocation)
+            qty = round(actual_allocation / price, 2)
 
-            else:
-                rec["action"], rec["priority"] = "WATCH", "MEDIUM"
-                rec["reasoning"] = f"WATCH: {direction} direction, confidence {conf:.1f}%"
+            if qty > 0:
+                rec["quantity"] = qty
+                rec["investment_amount"] = round(qty * price, 2)
+                remaining_budget -= rec["investment_amount"]
+
+        action_display = rec["action"]
+        extra_info = ""
+        if rec["action"] == "BUY_MORE":
+            extra_info = f" | +{rec.get('quantity', 0) - valid_holdings.get(ticker, 0):.2f} shares (${rec.get('investment_amount', 0):.2f})"
+        elif rec["action"] == "SELL_PARTIAL":
+            extra_info = f" | sell {rec.get('shares_to_sell', 0)} shares"
+        elif rec.get("investment_amount", 0) > 0:
+            extra_info = f" | invest: ${rec.get('investment_amount', 0):.2f}"
 
         print(
-            f"   🎯 {ticker}: {rec['action']:10} | dir={direction:5} | conf={conf:5.1f}% | "
-            f"score={score:5.2f} | disagree={disagreement:.2f}"
+            f"   🎯 {ticker}: {action_display:10} | dir={direction:5} | conf={conf:5.1f}%{extra_info}"
         )
         recommendations.append(rec)
 
-    print(f"\n   📊 Budget total utilisé: ${(buy_limit - available_budget):.2f} / ${buy_limit:.2f}")
-    return recommendations
+    total_invested = sum(r.get("investment_amount", 0) for r in recommendations)
+    print(
+        f"\n   📊 Total invested: ${total_invested:.2f} / ${available_budget:.2f} | Remaining: ${remaining_budget:.2f}"
+    )
 
+    return recommendations
 
 
 def display_results(recommendations, portfolio_value, cash, count, start_time):
@@ -559,12 +671,12 @@ if __name__ == "__main__":
 
     wallet_name = get_wallet_choice()
     os.makedirs("wallets", exist_ok=True)
-    os.makedirs(f"wallets/{wallet_name}", exist_ok=True) 
+    os.makedirs(f"wallets/{wallet_name}", exist_ok=True)
     unused_experts = [False, False, False, False]
     unused_experts = get_debug_modes()
     holdings = get_holdings()
     cash = get_cash()
-    buy_limit = get_buy_limit()
+    max_per_trade = get_buy_limit(cash)
     watchlist = get_watchlist()
     horizon = get_horizon()
 
@@ -587,17 +699,27 @@ if __name__ == "__main__":
             results[t] = result
             expert_outputs[t] = result.get("expert_predictions", {})
 
-        signals = extract_signals_from_results(expert_outputs)
-        recs = generate_recommendations(signals, holdings, cash, watchlist, prices)
+        signals = extract_signals_from_results(
+            expert_outputs,
+            expert_text_results=results,
+        )
+        recs = generate_recommendations(
+            signals,
+            holdings,
+            cash,
+            watchlist,
+            prices,
+            max_per_trade,
+        )
 
         csv_path = export_prediction_csv(
             recommendations=recs,
             holdings=holdings,
             prices=prices,
             cash=cash,
-            buy_limit=0,
+            buy_limit=max_per_trade,
             signals=signals,
-            wallet_name=wallet_name
+            wallet_name=wallet_name,
         )
 
         curr_val = sum(holdings[t] * prices.get(t, 0) for t in holdings)
@@ -684,7 +806,9 @@ if __name__ == "__main__":
                     dec["price"] = prices[t]
 
             # Génération du PDF avec la nouvelle structure
-            pdf_path = generate_user_report(holdings, pdf_data, cash, prices, wallet_name)
+            pdf_path = generate_user_report(
+                holdings, pdf_data, cash, prices, wallet_name
+            )
             print(f"✅ SUCCÈS : Le rapport a été généré -> {pdf_path}")
 
         except Exception as e:
