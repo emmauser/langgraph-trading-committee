@@ -273,33 +273,25 @@ def get_news_analysis(tickers, days_horizon=5, session_id=None):
             tickers_related=tickers,
         )
 
-    prompt = f"""
-    You are a professional financial news analyst.
-    
-    TASK:
-    Analyze the provided news for EACH ticker and predict expected short-term performance
-    over the next {days_horizon} days.
-    
-    RULES:
-    - Use ONLY the provided news.
-    - Do NOT assume or fetch missing information.
-    - If news is weak or irrelevant, state Neutral.
-    - Note that news sources are combined; look for recurring themes.
-    
-    OUTPUT FORMAT (STRICT, repeat per ticker):
-    
-    [TICKER]
-    Reasoning:
-    - Key positive catalysts:
-    - Key negative risks:
-    - Market sentiment:
-    Overall Bias: [Bullish | Bearish | Neutral]
-    Prediction: [Rise | Fall | Neutral]
-    Confidence: [0–100%]
-    
-    NEWS:
-    {all_news}
-    """
+    prompt = f"""You are a professional financial news analyst.
+
+TASK:
+Analyze the news below for each ticker and provide a PREDICTION.
+IMPORTANT: Use ONLY the provided news. Do NOT question or add external data.
+
+NEWS:
+{all_news}
+
+OUTPUT (STRICT - Answer only these fields for each ticker):
+[TICKER]
+**Reasoning:**
+- Key positive catalysts: [from news only]
+- Key negative risks: [from news only]
+- Market sentiment: [from news only]
+**Overall Bias:** [Bullish | Bearish | Neutral]
+**Prediction:** [Rise | Fall | Neutral]
+**Confidence:** [0-100%]
+"""
 
     response = client.chat.completions.create(
         model="sonar", messages=[{"role": "user", "content": prompt}]

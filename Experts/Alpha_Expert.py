@@ -181,39 +181,38 @@ def get_alpha_analysis(tickers, days_horizon=5, session_id=None):
                     alpha_factors=alpha_factors,
                 )
 
-            prompt = f"""
-            You are a Quantitative Alpha Expert.
+            prompt = f"""You are a Quantitative Alpha Expert specializing in factor-based trading.
 
-            TASK:
-            Analyze the following 10 Alpha Factors for {ticker}.
-            Predict price movement for the next {days_horizon} days based on the "Factor Exposure".
+TASK:
+Analyze the computed alpha factors below for {ticker} and provide a PREDICTION. 
+IMPORTANT: These are COMPUTED alpha factors from quantitative analysis - do NOT question or verify them. Just analyze and predict.
 
-            Alpha Factors (Quantitative Data):
-            1. Momentum (1y Return): {momentum:.2%} (Positive is bullish trend)
-            2. Value (Inverse Valuation): {value_score:.4f} (Higher is cheaper/better value)
-            3. Quality (ROE): {quality:.2%} (Higher is better management)
-            4. Volatility (Ann. StdDev): {volatility:.2%} (Lower is stable, Higher is risky)
-            5. Size (Log Market Cap): {size_factor:.2f}
-            6. Growth (EPS Growth): {growth:.2%}
-            7. Dividend Yield: {div_yield:.2%}
-            8. Liquidity (Avg $ Vol): ${liquidity:,.0f}
-            9. Earnings Revision (Target Upside): {earnings_revision:.2%}
-            10. Beta: {beta:.2f} (High beta = amplifies market moves)
+ALPHA FACTORS (Computed from market data):
+1. Momentum (1y Return): {momentum:.2%}
+2. Value Score: {value_score:.4f}
+3. Quality (ROE): {quality:.2%}
+4. Volatility: {volatility:.2%}
+5. Size: {size_factor:.2f}
+6. Growth: {growth:.2%}
+7. Dividend Yield: {div_yield:.2%}
+8. Liquidity: ${liquidity:,.0f}
+9. Earnings Revision: {earnings_revision:.2f}%
+10. Beta: {beta:.2f}
 
-            Technical Context:
-            - Price: {current_price:.2f} (vs SMA50: {sma_50:.2f})
-            - RSI: {rsi:.2f}
+TECHNICAL:
+- Current Price: ${current_price:.2f}
+- SMA50: ${sma_50:.2f}
+- RSI(14): {rsi:.2f}
 
-            OUTPUT FORMAT (STRICT):
-            [{ticker}]
-            Reasoning:
-            - Factor Strengths: [Which factors are bullish? e.g. "Strong Momentum, High Quality"]
-            - Factor Weaknesses: [Which factors are bearish? e.g. "High Valuation (Low Value), Negative Revisions"]
-            - Quantitative Setup: [Summary of the math]
-            Overall Bias: [Bullish | Bearish | Neutral]
-            Prediction: [Rise | Fall | Neutral]
-            Confidence: [0–100%]
-            """
+OUTPUT (STRICT - Answer only these fields):
+[{ticker}]
+**Reasoning:**
+- Factor Strengths: [bullish factors]
+- Factor Weaknesses: [bearish factors]
+**Overall Bias:** [Bullish | Bearish | Neutral]
+**Prediction:** [Rise | Fall | Neutral]
+**Confidence:** [0-100%]
+"""
 
             response = client.chat.completions.create(
                 model="sonar", messages=[{"role": "user", "content": prompt}]
