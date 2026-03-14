@@ -26,12 +26,118 @@ from Config.settings import PERPLEXITY_API_KEY
 db = None
 
 
-def get_wallet_choice():
+def get_wallet_choice(db=None):
     print("\nEnter the name of the wallet you want to use:")
     wallet_name = input("Wallet Name: ").strip()
     if not wallet_name:
         wallet_name = "default"
-    return wallet_name
+
+    if db:
+        existing_wallet = db.get_wallet_by_name(wallet_name)
+        if existing_wallet:
+            print(f"✅ Found existing wallet: {wallet_name}")
+            print(f"   Cash: ${existing_wallet.get('cash', 0):,.2f}")
+            holdings = existing_wallet.get("holdings", {})
+            if holdings:
+                print(f"   Holdings: {holdings}")
+            return existing_wallet, wallet_name
+        else:
+            print(f"📝 Wallet '{wallet_name}' not found. Creating new wallet...")
+            initial_cash = get_cash()
+            holdings = get_holdings()
+            wallet_id = db.create_wallet(wallet_name, initial_cash, holdings)
+            if wallet_id:
+                return {
+                    "id": wallet_id,
+                    "name": wallet_name,
+                    "cash": initial_cash,
+                    "holdings": holdings,
+                }, wallet_name
+            else:
+                print("❌ Failed to create wallet, using in-memory mode")
+                return {
+                    "id": None,
+                    "name": wallet_name,
+                    "cash": initial_cash,
+                    "holdings": holdings,
+                }, wallet_name
+
+    return {"id": None, "name": wallet_name, "cash": 0, "holdings": {}}, wallet_name
+
+
+def calculate_portfolio_worth(holdings, cash, prices):
+    """Calculate total portfolio worth"""
+    holdings_value = sum(holdings.get(t, 0) * prices.get(t, 0) for t in holdings)
+    total_worth = holdings_value + cash
+    return {
+        "holdings_value": holdings_value,
+        "cash": cash,
+        "total_worth": total_worth,
+        "holdings_breakdown": {
+            t: {
+                "qty": holdings.get(t, 0),
+                "price": prices.get(t, 0),
+                "value": holdings.get(t, 0) * prices.get(t, 0),
+            }
+            for t in holdings
+            if prices.get(t, 0) > 0
+        },
+    }
+
+
+def check_portfolio_value(wallet_name, db=None, prices=None):
+    """Check portfolio value for a given wallet name"""
+    if not db:
+        print("❌ No database connection")
+        return None
+
+    wallet = db.get_wallet_by_name(wallet_name)
+    if not wallet:
+        print(f"❌ Wallet '{wallet_name}' not found")
+        return None
+
+    holdings = wallet.get("holdings", {})
+    cash = wallet.get("cash", 0)
+
+    if prices is None:
+        tickers = list(holdings.keys())
+        if tickers:
+            prices = get_current_prices(tickers)
+        else:
+            prices = {}
+
+    worth = calculate_portfolio_worth(holdings, cash, prices)
+    print(f"\n💼 Wallet: {wallet_name}")
+    print(f"   Cash: ${worth['cash']:,.2f}")
+    print(f"   Holdings Value: ${worth['holdings_value']:,.2f}")
+    print(f"   TOTAL WORTH: ${worth['total_worth']:,.2f}")
+    print(f"\n📈 Holdings Breakdown:")
+    for t, info in worth["holdings_breakdown"].items():
+        print(
+            f"   {t}: {info['qty']:.2f} shares @ ${info['price']:.2f} = ${info['value']:,.2f}"
+        )
+
+    return worth
+
+
+def list_wallets(db=None):
+    """List all wallets"""
+    if not db:
+        print("❌ No database connection")
+        return []
+
+    wallets = db.get_all_wallets()
+    if not wallets:
+        print("No wallets found")
+        return []
+
+    print("\n💼 Available Wallets:")
+    print("-" * 40)
+    for w in wallets:
+        print(
+            f"   - {w['name']}: ${w.get('cash', 0):,.2f} cash, {len(w.get('holdings', {}))} positions"
+        )
+    return wallets
 
 
 # --- 0. DEBUG MODES ---
@@ -662,20 +768,29 @@ if __name__ == "__main__":
     SUPABASE_URL = os.getenv("SUPABASE_URL")
     SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 
-    if SUPABASE_URL and SUPABASE_KEY and TradingDatabase:
+    db = None
+    if SUPABASE_URL and SUPABASE_KEY:
         try:
             db = TradingDatabase(SUPABASE_URL, SUPABASE_KEY)
             print("✅ Connected to Supabase database\n")
         except Exception as e:
             print(f"❌ Failed to connect to Supabase: {e}")
 
-    wallet_name = get_wallet_choice()
+    wallet_data, wallet_name = get_wallet_choice(db)
+    wallet_id = wallet_data.get("id")
+    holdings = wallet_data.get("holdings", {})
+    cash = wallet_data.get("cash", 0)
+
     os.makedirs("wallets", exist_ok=True)
     os.makedirs(f"wallets/{wallet_name}", exist_ok=True)
     unused_experts = [False, False, False, False]
     unused_experts = get_debug_modes()
-    holdings = get_holdings()
-    cash = get_cash()
+
+    if not db or not wallet_id:
+        print("\n⚠️ No Supabase wallet found. Please enter holdings manually:")
+        holdings = get_holdings()
+        cash = get_cash()
+
     max_per_trade = get_buy_limit(cash)
     watchlist = get_watchlist()
     horizon = get_horizon()
@@ -721,6 +836,69 @@ if __name__ == "__main__":
             signals=signals,
             wallet_name=wallet_name,
         )
+
+        print("\n" + "=" * 60)
+        print("💼 PORTFOLIO UPDATE")
+        print("=" * 60)
+
+        updated_holdings = dict(holdings)
+        updated_cash = cash
+
+        for rec in recs:
+            ticker = rec["ticker"]
+            action = rec["action"]
+            price = prices.get(ticker, 0)
+
+            if price <= 0:
+                continue
+
+            if action in ["BUY", "BUY_MORE"]:
+                invest_amount = rec.get("investment_amount", 0)
+                if invest_amount > 0 and updated_cash >= invest_amount:
+                    qty_to_buy = rec.get("quantity", 0)
+                    if action == "BUY_MORE":
+                        qty_to_buy = qty_to_buy - holdings.get(ticker, 0)
+                    if qty_to_buy > 0:
+                        updated_holdings[ticker] = (
+                            updated_holdings.get(ticker, 0) + qty_to_buy
+                        )
+                        updated_cash -= qty_to_buy * price
+                        print(
+                            f"   ✅ BUY: {ticker} x {qty_to_buy:.2f} @ ${price:.2f} = ${qty_to_buy * price:.2f}"
+                        )
+
+            elif action == "SELL_PARTIAL":
+                shares_to_sell = rec.get("shares_to_sell", 0)
+                if (
+                    shares_to_sell > 0
+                    and updated_holdings.get(ticker, 0) >= shares_to_sell
+                ):
+                    revenue = shares_to_sell * price
+                    updated_holdings[ticker] -= shares_to_sell
+                    updated_cash += revenue
+                    print(
+                        f"   ✅ SELL: {ticker} x {shares_to_sell} @ ${price:.2f} = ${revenue:.2f}"
+                    )
+                    if updated_holdings[ticker] <= 0:
+                        del updated_holdings[ticker]
+
+        portfolio_worth = calculate_portfolio_worth(
+            updated_holdings, updated_cash, prices
+        )
+        print(f"\n📊 Portfolio Worth: ${portfolio_worth['total_worth']:,.2f}")
+        print(f"   Cash: ${portfolio_worth['cash']:,.2f}")
+        print(f"   Holdings Value: ${portfolio_worth['holdings_value']:,.2f}")
+
+        if db and wallet_id:
+            print("\n💾 Saving portfolio to Supabase...")
+            db.update_wallet(wallet_id, updated_cash, updated_holdings)
+            db.save_portfolio_history(
+                wallet_id,
+                portfolio_worth["total_worth"],
+                updated_holdings,
+                updated_cash,
+            )
+            print("✅ Portfolio saved successfully!")
 
         curr_val = sum(holdings[t] * prices.get(t, 0) for t in holdings)
         display_results(recs, curr_val, cash, len(all_tickers), start_time)

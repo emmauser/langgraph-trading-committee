@@ -206,6 +206,122 @@ class TradingDatabase:
             print(f"❌ Error updating supervisor session: {e}")
             return False
 
+    # ==================== WALLET/PORTFOLIO MANAGEMENT ====================
+
+    def create_wallet(
+        self,
+        wallet_name: str,
+        initial_cash: float = 0.0,
+        holdings: Dict[str, float] = None,
+    ) -> str:
+        """Create a new wallet/portfolio"""
+        try:
+            wallet_data = {
+                "name": wallet_name,
+                "cash": initial_cash,
+                "holdings": holdings or {},
+                "created_at": datetime.utcnow().isoformat(),
+                "updated_at": datetime.utcnow().isoformat(),
+            }
+            response = self.supabase.table("wallets").insert(wallet_data).execute()
+            wallet_id = response.data[0]["id"]
+            print(f"✅ Wallet '{wallet_name}' created with ID: {wallet_id}")
+            return wallet_id
+        except Exception as e:
+            print(f"❌ Error creating wallet: {e}")
+            return None
+
+    def get_wallet_by_name(self, wallet_name: str):
+        """Get wallet by name"""
+        try:
+            response = (
+                self.supabase.table("wallets")
+                .select("*")
+                .eq("name", wallet_name)
+                .execute()
+            )
+            return response.data[0] if response.data else None
+        except Exception as e:
+            print(f"❌ Error fetching wallet: {e}")
+            return None
+
+    def update_wallet(
+        self, wallet_id: str, cash: float = None, holdings: Dict[str, float] = None
+    ):
+        """Update wallet cash and/or holdings"""
+        try:
+            update_data = {"updated_at": datetime.utcnow().isoformat()}
+            if cash is not None:
+                update_data["cash"] = cash
+            if holdings is not None:
+                update_data["holdings"] = holdings
+
+            self.supabase.table("wallets").update(update_data).eq(
+                "id", wallet_id
+            ).execute()
+            print(f"✅ Wallet updated successfully")
+            return True
+        except Exception as e:
+            print(f"❌ Error updating wallet: {e}")
+            return False
+
+    def get_all_wallets(self):
+        """Get all wallets"""
+        try:
+            response = self.supabase.table("wallets").select("*").execute()
+            return response.data
+        except Exception as e:
+            print(f"❌ Error fetching wallets: {e}")
+            return []
+
+    def delete_wallet(self, wallet_id: str):
+        """Delete a wallet"""
+        try:
+            self.supabase.table("wallets").delete().eq("id", wallet_id).execute()
+            print(f"✅ Wallet deleted successfully")
+            return True
+        except Exception as e:
+            print(f"❌ Error deleting wallet: {e}")
+            return False
+
+    def save_portfolio_history(
+        self,
+        wallet_id: str,
+        portfolio_value: float,
+        holdings: Dict[str, float],
+        cash: float,
+    ):
+        """Save portfolio snapshot for history tracking"""
+        try:
+            history_data = {
+                "wallet_id": wallet_id,
+                "portfolio_value": portfolio_value,
+                "holdings": holdings,
+                "cash": cash,
+                "recorded_at": datetime.utcnow().isoformat(),
+            }
+            self.supabase.table("portfolio_history").insert(history_data).execute()
+            return True
+        except Exception as e:
+            print(f"❌ Error saving portfolio history: {e}")
+            return False
+
+    def get_portfolio_history(self, wallet_id: str, limit: int = 30):
+        """Get portfolio history"""
+        try:
+            response = (
+                self.supabase.table("portfolio_history")
+                .select("*")
+                .eq("wallet_id", wallet_id)
+                .order("recorded_at", desc=True)
+                .limit(limit)
+                .execute()
+            )
+            return response.data
+        except Exception as e:
+            print(f"❌ Error fetching portfolio history: {e}")
+            return []
+
 
 # ==================== DATABASE SCHEMA ====================
 
@@ -274,6 +390,26 @@ CREATE TABLE IF NOT EXISTS supervisor_sessions (
     watchlist JSONB,
     expert_outputs JSONB,
     supervisor_decisions JSONB
+);
+
+-- Table 6: Wallets (User Portfolios)
+CREATE TABLE IF NOT EXISTS wallets (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    name VARCHAR(100) UNIQUE NOT NULL,
+    cash DECIMAL(15, 2) DEFAULT 0,
+    holdings JSONB DEFAULT '{}',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- Table 7: Portfolio History
+CREATE TABLE IF NOT EXISTS portfolio_history (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    wallet_id UUID REFERENCES wallets(id) ON DELETE CASCADE,
+    portfolio_value DECIMAL(15, 2),
+    holdings JSONB,
+    cash DECIMAL(15, 2),
+    recorded_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
 -- Indexes
