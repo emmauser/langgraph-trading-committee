@@ -17,12 +17,14 @@ REVERSE_DIRECTION_MAP = {1: "up", -1: "down", 0: "flat"}
 
 class MetaSynthesizer:
     """
-    Meta-synthesizer layer that takes weighted voting results and raw expert outputs
-    to produce a final consensus decision with disagreement scoring.
+    Meta-synthesizer layer with improved logic:
+    - Dynamic disagreement handling (adjusts confidence, doesn't nullify)
+    - Weighted expert contributions
+    - Confidence scaled to 0-100%
     """
 
     def __init__(
-        self, disagreement_threshold: float = 0.3, dominance_threshold: float = 0.6
+        self, disagreement_threshold: float = 0.5, dominance_threshold: float = 0.7
     ):
         self.disagreement_threshold = disagreement_threshold
         self.dominance_threshold = dominance_threshold
@@ -30,6 +32,7 @@ class MetaSynthesizer:
     def compute_disagreement(self, expert_outputs: Dict[str, Dict]) -> float:
         """
         Compute disagreement score using std(confidence × signed_direction)
+        Returns 0-1 range where 0 = full agreement, 1 = full disagreement
         """
         if not expert_outputs:
             return 0.0
@@ -38,28 +41,60 @@ class MetaSynthesizer:
         for expert, data in expert_outputs.items():
             direction = DIRECTION_MAP.get(data.get("direction", "flat"), 0)
             confidence = data.get("confidence", 0.5)
+
+            if confidence > 1.0:
+                confidence = confidence / 100.0
+
             contributions.append(confidence * direction)
 
         if len(contributions) < 2:
             return 0.0
 
-        return float(np.std(contributions))
+        std_val = float(np.std(contributions))
+        return min(1.0, std_val * 2)
 
-    def find_dominant_expert(
-        self, expert_outputs: Dict[str, Dict], expert_weights: Dict[str, float]
-    ) -> Tuple[Optional[str], float]:
+    def compute_signal_strength(
+        self, expert_outputs: Dict[str, Dict], weights: Dict[str, float]
+    ) -> Tuple[float, str]:
         """
-        Find if any expert shows dominant confidence (>dominance_threshold)
+        Compute weighted signal strength considering all experts.
+        Returns (strength, direction) where:
+        - strength: 0-1 (weighted average of confidence)
+        - direction: "up", "down", or "flat"
         """
+        if not expert_outputs:
+            return 0.0, "flat"
+
+        total_weight = 0.0
+        weighted_direction_sum = 0.0
+
         for expert, data in expert_outputs.items():
-            confidence = data.get("confidence", 0.5)
             direction = DIRECTION_MAP.get(data.get("direction", "flat"), 0)
-            weight = expert_weights.get(expert, 0.25)
+            confidence = data.get("confidence", 0.5)
 
-            if confidence >= self.dominance_threshold and weight >= 0.3:
-                return expert, confidence
+            if confidence > 1.0:
+                confidence = confidence / 100.0
 
-        return None, 0.0
+            confidence = max(0.0, min(1.0, confidence))
+            weight = weights.get(expert, 0.25)
+
+            weighted_direction_sum += direction * confidence * weight
+            total_weight += weight
+
+        if total_weight == 0:
+            return 0.0, "flat"
+
+        avg_direction = weighted_direction_sum / total_weight
+        strength = abs(avg_direction)
+
+        if avg_direction > 0.1:
+            direction = "up"
+        elif avg_direction < -0.1:
+            direction = "down"
+        else:
+            direction = "flat"
+
+        return min(1.0, strength * 1.5), direction
 
     def synthesize(
         self,
@@ -69,53 +104,76 @@ class MetaSynthesizer:
         expert_weights: Dict[str, float],
     ) -> Dict[str, Any]:
         """
-        Synthesize final decision from weighted voting and expert outputs.
-
-        Returns:
-            final_direction: str - "up", "down", or "flat"
-            confidence: float - 0.0 to 1.0
-            disagreement_score: float - std-based disagreement
-            override_applied: bool - whether meta-synthesizer overrode weighted result
-            override_reason: str - reason for override
+        Synthesize final decision with improved logic:
+        - High disagreement ADJUSTS confidence, doesn't nullify it
+        - Dominant expert can override with high confidence
+        - Final confidence scaled to 0-100%
         """
         disagreement = self.compute_disagreement(expert_outputs)
-        dominant_expert, dominant_confidence = self.find_dominant_expert(
+        signal_strength, signal_direction = self.compute_signal_strength(
             expert_outputs, expert_weights
         )
 
-        final_direction = weighted_direction
         override_applied = False
         override_reason = None
+        final_direction = weighted_direction
 
         if disagreement >= self.disagreement_threshold:
-            if dominant_expert and dominant_confidence >= self.dominance_threshold:
-                final_direction = expert_outputs[dominant_expert].get(
-                    "direction", weighted_direction
-                )
-                override_applied = True
-                override_reason = (
-                    f"high_disagreement_overridden_by_dominant_expert_{dominant_expert}"
-                )
-            else:
-                override_applied = True
-                override_reason = "high_disagreement_preserving_weighted_result"
+            dominant_expert = self._find_dominant_expert(expert_outputs, expert_weights)
+            if dominant_expert:
+                exp_data = expert_outputs[dominant_expert]
+                if exp_data.get("confidence", 0) >= self.dominance_threshold:
+                    final_direction = exp_data.get("direction", weighted_direction)
+                    override_applied = True
+                    override_reason = (
+                        f"dominant_expert_{dominant_expert}_overrode_disagreement"
+                    )
 
-        base_confidence = abs(weighted_score)
-        disagreement_penalty = min(disagreement * 0.2, 0.15)
-        final_confidence = max(0.0, min(1.0, base_confidence - disagreement_penalty))
+        base_confidence = signal_strength
 
-        if final_confidence < 0.15 and weighted_score != 0:
-            final_confidence = 0.15
+        disagreement_factor = 1.0 - (disagreement * 0.5)
+        final_confidence = base_confidence * disagreement_factor
+
+        if final_direction != "flat":
+            final_confidence = max(0.30, final_confidence)
+        else:
+            final_confidence = max(0.15, final_confidence)
+
+        final_confidence = min(1.0, final_confidence)
+
+        confidence_100 = round(final_confidence * 100, 1)
 
         return {
             "final_direction": final_direction,
-            "confidence": round(final_confidence, 4),
+            "confidence": confidence_100,
+            "confidence_raw": round(final_confidence, 4),
             "disagreement_score": round(disagreement, 4),
+            "signal_strength": round(signal_strength, 4),
             "override_applied": override_applied,
             "override_reason": override_reason,
             "weighted_score": round(weighted_score, 4),
             "weighted_direction": weighted_direction,
         }
+
+    def _find_dominant_expert(
+        self, expert_outputs: Dict[str, Dict], expert_weights: Dict[str, float]
+    ) -> Optional[str]:
+        """Find expert with dominant signal (high confidence + high weight)"""
+        best_expert = None
+        best_score = 0.0
+
+        for expert, data in expert_outputs.items():
+            confidence = data.get("confidence", 0.5)
+            direction = DIRECTION_MAP.get(data.get("direction", "flat"), 0)
+            weight = expert_weights.get(expert, 0.25)
+
+            if direction != 0 and confidence >= 0.5:
+                score = confidence * weight
+                if score > best_score:
+                    best_score = score
+                    best_expert = expert
+
+        return best_expert
 
 
 class EnsembleWeights:
@@ -415,19 +473,18 @@ class EnsembleWeights:
         use_equal_weights: bool = False,
     ) -> Dict[str, Any]:
         """
-        Full stacking ensemble with meta-synthesizer.
+        Full stacking ensemble with improved meta-synthesizer.
 
-        Args:
-            expert_outputs: Dict of expert predictions
-            ticker: Ticker symbol
-            horizon: Prediction horizon
-            boost_factor: Multiplier to boost contributions (default 1.0, use 2.0 for testing)
-            use_equal_weights: If True, use equal weights instead of accuracy-based (for testing)
+        NEW LOGIC:
+        - Fixed weights: market ≥30%, alpha ≥30%, fundamentals 25%, news 20%
+        - Handle missing experts gracefully (redistribute weights)
+        - Confidence scaled to 0-100%
+        - Actionable thresholds: up/down with conf ≥ 30 → BUY/SELL
 
         Returns structured output:
         {
             final_direction: str,
-            confidence: float,
+            confidence: float (0-100),
             weighted_score: float,
             disagreement_score: float,
             expert_outputs: Dict,
@@ -436,47 +493,67 @@ class EnsembleWeights:
             override_reason: str
         }
         """
-        if use_equal_weights:
-            weights = {e: 1.0 / len(self.default_experts) for e in self.default_experts}
-        else:
-            weights = self.recalculate_all_weights()
+        BASE_WEIGHTS = {
+            "news": 0.20,
+            "market": 0.30,
+            "alpha": 0.30,
+            "fundamental": 0.20,
+        }
 
-        for expert in expert_outputs:
-            if expert not in weights:
-                weights[expert] = 1.0 / len(self.default_experts)
+        available_experts = list(expert_outputs.keys())
+        available_types = [e for e in available_experts if e in BASE_WEIGHTS]
+
+        if not available_types:
+            weights = {}
+        elif len(available_types) == len(BASE_WEIGHTS):
+            weights = BASE_WEIGHTS.copy()
+        else:
+            total_base = sum(BASE_WEIGHTS.get(e, 0) for e in available_types)
+            weights = {}
+            for e in available_types:
+                weights[e] = (
+                    BASE_WEIGHTS.get(e, 0.25) / total_base * sum(BASE_WEIGHTS.values())
+                )
+
+            for e in available_experts:
+                if e not in weights:
+                    weights[e] = 0.25
 
         signed_direction_sum = 0.0
         total_weight = 0.0
-
-        available_experts = []
 
         for expert, pred_data in expert_outputs.items():
             direction = DIRECTION_MAP.get(pred_data.get("direction", "flat"), 0)
             confidence = pred_data.get("confidence", 0.5)
 
-            if confidence < 0.1:
-                confidence = 0.3
+            if confidence > 1.0:
+                confidence = confidence / 100.0
+
+            confidence = max(0.2, min(1.0, confidence))
 
             weight = weights.get(expert, 0.25)
-            weight = weight * boost_factor
 
             signed_direction_sum += direction * weight * confidence
             total_weight += weight
-            available_experts.append(expert)
 
-        if len(available_experts) == 0:
+        if not available_experts:
             weighted_score = 0.0
             weighted_direction = "flat"
         elif total_weight == 0:
             weighted_score = 0.0
             weighted_direction = "flat"
         else:
-            weighted_score = signed_direction_sum / min(total_weight, boost_factor)
+            weighted_score = (
+                signed_direction_sum / total_weight if total_weight > 0 else 0
+            )
             weighted_score = max(-1.0, min(1.0, weighted_score))
 
-            weighted_direction = REVERSE_DIRECTION_MAP.get(
-                1 if weighted_score > 0 else (-1 if weighted_score < 0 else 0), "flat"
-            )
+            if weighted_score > 0.1:
+                weighted_direction = "up"
+            elif weighted_score < -0.1:
+                weighted_direction = "down"
+            else:
+                weighted_direction = "flat"
 
         synthesizer = MetaSynthesizer()
 
@@ -490,12 +567,14 @@ class EnsembleWeights:
         return {
             "final_direction": result["final_direction"],
             "confidence": result["confidence"],
+            "confidence_raw": result.get("confidence_raw", result["confidence"] / 100),
             "weighted_score": result["weighted_score"],
             "disagreement_score": result["disagreement_score"],
+            "signal_strength": result.get("signal_strength", 0),
             "expert_outputs": expert_outputs,
             "expert_weights": weights,
             "override_applied": result["override_applied"],
-            "override_reason": result["override_reason"],
+            "override_reason": result.get("override_reason"),
             "available_experts": available_experts,
         }
 

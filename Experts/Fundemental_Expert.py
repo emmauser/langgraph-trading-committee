@@ -161,28 +161,27 @@ def get_fundamental_analysis(tickers, days_horizon=5, session_id=None):
         }
 
         # 4. GENERATE REPORT
-        prompt = f"""
-        You are a Fundamental Analyst Expert.
+        prompt = f"""You are a Fundamental Analyst Expert.
 
-        TASK: 
-        Analyze the fundamental health of {ticker}.
+TASK:
+Analyze the fundamental data below for {ticker} and provide a PREDICTION.
+IMPORTANT: These are COMPUTED fundamental data - do NOT question or verify them. Just analyze and predict.
 
-        DATA:
-        - Source: {final_data["Source"]}
-        - Market Cap: {final_data["Market Cap"]}
-        - P/E Ratio: {final_data["P/E Ratio"]} (Benchmark: Tech ~25-30)
-        - Debt/Equity: {final_data["Debt/Equity"]} (Risk if > 200)
-        - Revenue Growth: {final_data["Revenue Growth"]}
+FUNDAMENTAL DATA:
+- Market Cap: {final_data["Market Cap"]}
+- P/E Ratio: {final_data["P/E Ratio"]} (Benchmark: Tech ~25-30)
+- Debt/Equity: {final_data["Debt/Equity"]} (Risk if > 200)
+- Revenue Growth: {final_data["Revenue Growth"]}
 
-        OUTPUT FORMAT (STRICT):
-        [{ticker}]
-        Reasoning:
-        - Valuation (P/E vs Growth):
-        - Financial Health (Debt/Cash):
-        Overall Bias: [Bullish | Bearish | Neutral]
-        Prediction: [Rise | Fall | Neutral]
-        Confidence: [0-100%]
-        """
+OUTPUT (STRICT - Answer only these fields):
+[{ticker}]
+**Reasoning:**
+- Valuation (P/E vs Growth): [brief analysis]
+- Financial Health (Debt/Cash): [brief analysis]
+**Overall Bias:** [Bullish | Bearish | Neutral]
+**Prediction:** [Rise | Fall | Neutral]
+**Confidence:** [0-100%]
+"""
 
         response = client.chat.completions.create(
             model="sonar", messages=[{"role": "user", "content": prompt}]
