@@ -2,6 +2,7 @@ import concurrent.futures
 import os
 from datetime import datetime
 from fpdf import FPDF
+from langsmith import traceable
 
 # --- CORRECTIF CRITIQUE POUR L'EXÉCUTION PARALLÈLE ---
 os.environ["YFINANCE_CACHE_DIR"] = "/tmp/yfinance_cache_null"
@@ -18,6 +19,7 @@ from Experts.Fundemental_Expert import get_fundamental_analysis
 client = Perplexity()
 
 
+@traceable(name="Superviseur LLM - Décision")
 def supervisor_llm_decision(ticker, expert_outputs, days_horizon=5):
     """
     Supervisor LLM that analyzes all 4 expert outputs and generates a final trading decision.
@@ -39,25 +41,25 @@ def supervisor_llm_decision(ticker, expert_outputs, days_horizon=5):
         fund_data = expert_outputs.get("fundamental", expert_outputs.get("fund", ""))
 
         has_news = bool(
-            news_data and "error" not in news_data.lower() and len(news_data) > 50
+            news_data and "error" not in news_data.lower() and len(news_data) > 20
         )
         has_market = bool(
             market_data
             and "error" not in market_data.lower()
             and "insufficient" not in market_data.lower()
-            and len(market_data) > 50
+            and len(market_data) > 20
         )
         has_alpha = bool(
             alpha_data
             and "error" not in alpha_data.lower()
             and "no price data" not in alpha_data.lower()
-            and len(alpha_data) > 50
+            and len(alpha_data) > 20
         )
         has_fund = bool(
             fund_data
             and "error" not in fund_data.lower()
             and "insufficient" not in fund_data.lower()
-            and len(fund_data) > 50
+            and len(fund_data) > 20
         )
 
         prompt = f"""You are a senior portfolio supervisor analyzing {ticker} for the next {days_horizon} days.
@@ -402,3 +404,72 @@ def get_expert_briefs_parallel(tickers, days_horizon):
         for future in concurrent.futures.as_completed(future_to_ticker):
             expert_data[future_to_ticker[future]] = future.result()
     return expert_data
+
+@traceable(name="Génération Bilan LLM")
+def generate_llm_summary(cash, holdings, watchlist, recs, prices):
+    import json
+    prompt_pdf = f"""
+    En tant que Portfolio Manager, génère l'audit final de RICHESSE en FRANÇAIS.
+    Tu dois SEPARER l'analyse des actifs du portefeuille de ceux de la watchlist.
+    
+    Cash : ${cash}
+    Portefeuille (Quantités détenues) : {list(holdings.keys())}
+    Watchlist (Actifs surveillés) : {watchlist}
+    Recommandations calculées : {json.dumps(recs)}
+
+    Tu DOIS retourner un JSON STRICT avec cette structure exacte, SANS AUCUN texte introductif :
+    {{
+        "portfolio_health": "Paragraphe sur l'état des actifs actuellement dans le portefeuille.",
+        "holdings_decisions": [
+            {{
+                "ticker": "AAPL",
+                "price": 0.0,
+                "action": "ACHETER/VENDRE/CONSERVER",
+                "prediction_trend": "Rise/Fall/Neutral",
+                "quantity": 1.5
+            }}
+        ],
+        "watchlist_analysis": "Paragraphe sur les opportunités identifiées dans la watchlist.",
+        "watchlist_decisions": [
+            {{
+                "ticker": "TSLA",
+                "price": 0.0,
+                "action": "ACHETER/OBSERVER",
+                "prediction_trend": "Rise/Fall/Neutral",
+                "quantity": 0
+            }}
+        ]
+    }}
+    Note : 
+    - Place les actifs de la liste 'Portefeuille' UNIQUEMENT dans 'holdings_decisions'.
+    - Place les actifs de la liste 'Watchlist' UNIQUEMENT dans 'watchlist_decisions'.
+    - Utilise les quantités fournies dans les 'Recommandations calculées'.
+    """
+    pdf_response = client.chat.completions.create(
+        model="sonar", messages=[{"role": "user", "content": prompt_pdf}]
+    )
+    pdf_response = pdf_response.choices[0].message.content
+
+    # Nettoyage robuste
+    clean_json = pdf_response.strip()
+    start_idx = clean_json.find("{")
+    end_idx = clean_json.rfind("}")
+
+    if start_idx != -1 and end_idx != -1:
+        clean_json = clean_json[start_idx : end_idx + 1]
+    else:
+        raise ValueError("JSON introuvable dans la réponse de l'IA.")
+
+    pdf_data = json.loads(clean_json)
+
+    # Injection sécurisée des vrais prix du marché (Portefeuille + Watchlist)
+    all_decisions = pdf_data.get("holdings_decisions", []) + pdf_data.get(
+        "watchlist_decisions", []
+    )
+    for dec in all_decisions:
+        t = dec.get("ticker")
+        if t in prices:
+            dec["price"] = prices[t]
+            
+    return pdf_data
+

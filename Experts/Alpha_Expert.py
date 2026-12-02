@@ -2,7 +2,42 @@
 import time
 import numpy as np
 import yfinance as yf
-import pandas_ta as ta
+from langsmith import traceable
+try:
+    import pandas_ta as ta
+except ImportError:
+    # Fallback implementations using pandas
+    class _TAFallback:
+        @staticmethod
+        def rsi(series, length=14):
+            # Calculate RSI using the classic formula
+            delta = series.diff()
+            up = delta.clip(lower=0)
+            down = -delta.clip(upper=0)
+            roll_up = up.ewm(alpha=1/length, adjust=False).mean()
+            roll_down = down.ewm(alpha=1/length, adjust=False).mean()
+            rs = roll_up / (roll_down + 1e-10)
+            rsi = 100 - (100 / (1 + rs))
+            return rsi
+        
+        @staticmethod
+        def sma(series, length=50):
+            return series.rolling(window=length).mean()
+        
+        @staticmethod
+        def macd(series, fast=12, slow=26, signal=9):
+            fast_ema = series.ewm(span=fast, adjust=False).mean()
+            slow_ema = series.ewm(span=slow, adjust=False).mean()
+            macd_line = fast_ema - slow_ema
+            signal_line = macd_line.ewm(span=signal, adjust=False).mean()
+            histogram = macd_line - signal_line
+            return {
+                "MACD": macd_line,
+                "Signal": signal_line,
+                "Histogram": histogram,
+            }
+    
+    ta = _TAFallback
 from perplexity import Perplexity
 import os
 from Config.settings import PERPLEXITY_API_KEY
@@ -38,6 +73,7 @@ def save_alpha_to_db(session_id, ticker, alpha_factors):
         )
 
 
+@traceable(name="Expert Alpha")
 def get_alpha_analysis(tickers, days_horizon=5, session_id=None):
     """Calculates 10 Quantitative Alpha Factors and generates a prediction."""
 
@@ -181,43 +217,38 @@ def get_alpha_analysis(tickers, days_horizon=5, session_id=None):
                     alpha_factors=alpha_factors,
                 )
 
-            prompt = f"""You are a Quantitative Alpha Expert specializing in factor-based trading.
+            from langchain_openai import ChatOpenAI
+            from langchain_core.prompts import ChatPromptTemplate
+            from Models.schemas import ExpertOutput
 
-TASK:
-Analyze the computed alpha factors below for {ticker} and provide a PREDICTION. 
-IMPORTANT: These are COMPUTED alpha factors from quantitative analysis - do NOT question or verify them. Just analyze and predict.
+            prompt = ChatPromptTemplate.from_messages([
+                ("system", "You are a Quantitative Alpha Expert. Analyze factor-based quantitative signals (Momentum, Value, Quality, Volatility, Beta)."),
+                ("user", "Analyze the quantitative factors for {ticker} over {horizon} days:\n\nMomentum: {momentum:.2%}\nValue Score: {val_score:.4f}\nQuality (ROE): {quality:.2%}\nVolatility: {volatility:.2%}\nGrowth: {growth:.2%}\nBeta: {beta:.2f}")
+            ])
 
-ALPHA FACTORS (Computed from market data):
-1. Momentum (1y Return): {momentum:.2%}
-2. Value Score: {value_score:.4f}
-3. Quality (ROE): {quality:.2%}
-4. Volatility: {volatility:.2%}
-5. Size: {size_factor:.2f}
-6. Growth: {growth:.2%}
-7. Dividend Yield: {div_yield:.2%}
-8. Liquidity: ${liquidity:,.0f}
-9. Earnings Revision: {earnings_revision:.2f}%
-10. Beta: {beta:.2f}
+            api_key = os.getenv("PERPLEXITY_API_KEY", "")
+            llm = ChatOpenAI(
+                model="sonar",
+                openai_api_key=api_key,
+                openai_api_base="https://api.perplexity.ai",
+                temperature=0.0
+            ).with_structured_output(ExpertOutput)
 
-TECHNICAL:
-- Current Price: ${current_price:.2f}
-- SMA50: ${sma_50:.2f}
-- RSI(14): {rsi:.2f}
-
-OUTPUT (STRICT - Answer only these fields):
-[{ticker}]
-**Reasoning:**
-- Factor Strengths: [bullish factors]
-- Factor Weaknesses: [bearish factors]
-**Overall Bias:** [Bullish | Bearish | Neutral]
-**Prediction:** [Rise | Fall | Neutral]
-**Confidence:** [0-100%]
-"""
-
-            response = client.chat.completions.create(
-                model="sonar", messages=[{"role": "user", "content": prompt}]
-            )
-            reports += response.choices[0].message.content.strip() + "\n\n"
+            chain = prompt | llm
+            try:
+                res = chain.invoke({
+                    "ticker": ticker,
+                    "horizon": days_horizon,
+                    "momentum": momentum,
+                    "val_score": value_score,
+                    "quality": quality,
+                    "volatility": volatility,
+                    "growth": growth,
+                    "beta": beta
+                })
+                reports += f"[{ticker}]\n**Reasoning:** {res.reasoning}\n**Overall Bias:** {res.direction.capitalize()}\n**Prediction:** {res.direction.capitalize()}\n**Confidence:** {res.confidence:.1f}%\n\n"
+            except Exception as e:
+                reports += f"[{ticker}]\n**Reasoning:** Error: {e}\n**Overall Bias:** Neutral\n**Prediction:** Neutral\n**Confidence:** 0%\n\n"
 
         except Exception as e:
             reports += f"""

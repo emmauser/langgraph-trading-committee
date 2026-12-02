@@ -3,6 +3,7 @@ import requests
 import yfinance as yf
 from perplexity import Perplexity
 import os
+from langsmith import traceable
 from Config.settings import FINANCIAL_MODELING_PREP_API_KEY, PERPLEXITY_API_KEY
 
 # --- CONFIGURATION ---
@@ -79,6 +80,7 @@ def get_fmp_data(ticker):
         return None
 
 
+@traceable(name="Expert Fondamental")
 def get_fundamental_analysis(tickers, days_horizon=5, session_id=None):
     reports = ""
 
@@ -160,33 +162,36 @@ def get_fundamental_analysis(tickers, days_horizon=5, session_id=None):
             "Source": f"{fmp_data['Source']} + Yahoo" if fmp_data else "Yahoo Only",
         }
 
-        # 4. GENERATE REPORT
-        prompt = f"""You are a Fundamental Analyst Expert.
+        from langchain_openai import ChatOpenAI
+        from langchain_core.prompts import ChatPromptTemplate
+        from Models.schemas import ExpertOutput
 
-TASK:
-Analyze the fundamental data below for {ticker} and provide a PREDICTION.
-IMPORTANT: These are COMPUTED fundamental data - do NOT question or verify them. Just analyze and predict.
+        prompt = ChatPromptTemplate.from_messages([
+            ("system", "You are a Fundamental Analyst Expert. Evaluate company metrics like PE ratio, debt, margins, and yield. Just predict; do not question the data."),
+            ("user", "Analyze fundamental data for {ticker} over {horizon} days:\n\nMarket Cap: {market_cap}\nP/E Ratio: {pe_ratio}\nDebt/Equity: {debt_equity}\nRevenue Growth: {rev_growth}")
+        ])
 
-FUNDAMENTAL DATA:
-- Market Cap: {final_data["Market Cap"]}
-- P/E Ratio: {final_data["P/E Ratio"]} (Benchmark: Tech ~25-30)
-- Debt/Equity: {final_data["Debt/Equity"]} (Risk if > 200)
-- Revenue Growth: {final_data["Revenue Growth"]}
+        api_key = os.getenv("PERPLEXITY_API_KEY", "")
+        llm = ChatOpenAI(
+            model="sonar",
+            openai_api_key=api_key,
+            openai_api_base="https://api.perplexity.ai",
+            temperature=0.0
+        ).with_structured_output(ExpertOutput)
 
-OUTPUT (STRICT - Answer only these fields):
-[{ticker}]
-**Reasoning:**
-- Valuation (P/E vs Growth): [brief analysis]
-- Financial Health (Debt/Cash): [brief analysis]
-**Overall Bias:** [Bullish | Bearish | Neutral]
-**Prediction:** [Rise | Fall | Neutral]
-**Confidence:** [0-100%]
-"""
-
-        response = client.chat.completions.create(
-            model="sonar", messages=[{"role": "user", "content": prompt}]
-        )
-        reports += response.choices[0].message.content.strip() + "\n\n"
+        chain = prompt | llm
+        try:
+            res = chain.invoke({
+                "ticker": ticker,
+                "horizon": days_horizon,
+                "market_cap": final_data["Market Cap"],
+                "pe_ratio": final_data["P/E Ratio"],
+                "debt_equity": final_data["Debt/Equity"],
+                "rev_growth": final_data["Revenue Growth"]
+            })
+            reports += f"[{ticker}]\n**Reasoning:** {res.reasoning}\n**Overall Bias:** {res.direction.capitalize()}\n**Prediction:** {res.direction.capitalize()}\n**Confidence:** {res.confidence:.1f}%\n\n"
+        except Exception as e:
+            reports += f"[{ticker}]\n**Reasoning:** Error: {e}\n**Overall Bias:** Neutral\n**Prediction:** Neutral\n**Confidence:** 0%\n\n"
 
     return reports
 

@@ -12,6 +12,11 @@ import re
 import json
 import warnings
 import os
+import sys
+sys.stdout.reconfigure(encoding='utf-8')
+import argparse
+import sys
+sys.stdout.reconfigure(encoding='utf-8')
 from dotenv import load_dotenv
 
 warnings.filterwarnings("ignore", category=UserWarning)
@@ -35,14 +40,14 @@ def get_wallet_choice(db=None):
     if db:
         existing_wallet = db.get_wallet_by_name(wallet_name)
         if existing_wallet:
-            print(f"✅ Found existing wallet: {wallet_name}")
+            print(f"[OK] Found existing wallet: {wallet_name}")
             print(f"   Cash: ${existing_wallet.get('cash', 0):,.2f}")
             holdings = existing_wallet.get("holdings", {})
             if holdings:
                 print(f"   Holdings: {holdings}")
             return existing_wallet, wallet_name
         else:
-            print(f"📝 Wallet '{wallet_name}' not found. Creating new wallet...")
+            print(f"[NOTE] Wallet '{wallet_name}' not found. Creating new wallet...")
             initial_cash = get_cash()
             holdings = get_holdings()
             wallet_id = db.create_wallet(wallet_name, initial_cash, holdings)
@@ -54,7 +59,7 @@ def get_wallet_choice(db=None):
                     "holdings": holdings,
                 }, wallet_name
             else:
-                print("❌ Failed to create wallet, using in-memory mode")
+                print("[ERR] Failed to create wallet, using in-memory mode")
                 return {
                     "id": None,
                     "name": wallet_name,
@@ -88,12 +93,12 @@ def calculate_portfolio_worth(holdings, cash, prices):
 def check_portfolio_value(wallet_name, db=None, prices=None):
     """Check portfolio value for a given wallet name"""
     if not db:
-        print("❌ No database connection")
+        print("[ERR] No database connection")
         return None
 
     wallet = db.get_wallet_by_name(wallet_name)
     if not wallet:
-        print(f"❌ Wallet '{wallet_name}' not found")
+        print(f"[ERR] Wallet '{wallet_name}' not found")
         return None
 
     holdings = wallet.get("holdings", {})
@@ -107,11 +112,11 @@ def check_portfolio_value(wallet_name, db=None, prices=None):
             prices = {}
 
     worth = calculate_portfolio_worth(holdings, cash, prices)
-    print(f"\n💼 Wallet: {wallet_name}")
+    print(f"\n[INFO] Wallet: {wallet_name}")
     print(f"   Cash: ${worth['cash']:,.2f}")
     print(f"   Holdings Value: ${worth['holdings_value']:,.2f}")
     print(f"   TOTAL WORTH: ${worth['total_worth']:,.2f}")
-    print(f"\n📈 Holdings Breakdown:")
+    print(f"\n[INFO] Holdings Breakdown:")
     for t, info in worth["holdings_breakdown"].items():
         print(
             f"   {t}: {info['qty']:.2f} shares @ ${info['price']:.2f} = ${info['value']:,.2f}"
@@ -123,7 +128,7 @@ def check_portfolio_value(wallet_name, db=None, prices=None):
 def list_wallets(db=None):
     """List all wallets"""
     if not db:
-        print("❌ No database connection")
+        print("[ERR] No database connection")
         return []
 
     wallets = db.get_all_wallets()
@@ -131,7 +136,7 @@ def list_wallets(db=None):
         print("No wallets found")
         return []
 
-    print("\n💼 Available Wallets:")
+    print("\n[INFO] Available Wallets:")
     print("-" * 40)
     for w in wallets:
         print(
@@ -217,13 +222,13 @@ def get_buy_limit(total_cash):
                 max_per_trade = float(max_per_trade_input)
                 if max_per_trade > total_cash:
                     print(
-                        f"❌ Error: Max per trade (${max_per_trade:.2f}) cannot exceed available cash (${total_cash:.2f})"
+                        f"[ERR] Error: Max per trade (${max_per_trade:.2f}) cannot exceed available cash (${total_cash:.2f})"
                     )
                     print("   Please enter a valid amount.")
                 else:
                     valid_input = True
         except ValueError:
-            print("❌ Error: Please enter a valid number")
+            print("[ERR] Error: Please enter a valid number")
 
     return max_per_trade
 
@@ -244,7 +249,7 @@ def get_horizon():
 
 
 def get_current_prices(tickers):
-    print("\n📊 Getting current prices...")
+    print("\n[INFO] Getting current prices...")
     prices = {}
     import yfinance as yf
 
@@ -254,13 +259,13 @@ def get_current_prices(tickers):
             if not hist.empty:
                 price = hist["Close"].iloc[-1]
                 prices[ticker] = price
-                print(f"   📊 {ticker}: ${price:.2f}")
+                print(f"   [INFO] {ticker}: ${price:.2f}")
             else:
                 prices[ticker] = 0.0
-                print(f"   ⚠️ {ticker}: Price unavailable")
+                print(f"   [WARN] {ticker}: Price unavailable")
         except Exception as e:
             prices[ticker] = 0.0
-            print(f"   ❌ {ticker}: Error - {str(e)}")
+            print(f"   [ERR] {ticker}: Error - {str(e)}")
     return prices
 
 
@@ -268,13 +273,13 @@ def get_current_prices(tickers):
 def analyze_ticker(
     ticker, horizon, session_id=None, unused_experts=[False, False, False, False]
 ):
-    print(f"\n🔍 Analyzing {ticker}...")
+    print(f"\n[INFO] Analyzing {ticker}...")
     results = {}
     expert_predictions = {}
 
     if not unused_experts[0]:
         try:
-            print("   📰 Getting news...")
+            print("   [INFO] Getting news...")
             from Experts.News_Expert import get_news_analysis
 
             news_result = str(get_news_analysis([ticker], horizon))
@@ -287,7 +292,7 @@ def analyze_ticker(
 
     if not unused_experts[1]:
         try:
-            print("   📈 Getting market data...")
+            print("   [INFO] Getting market data...")
             from Experts.Market_Expert import get_market_analysis
 
             market_result = str(get_market_analysis([ticker], horizon))
@@ -300,7 +305,7 @@ def analyze_ticker(
 
     if not unused_experts[2]:
         try:
-            print("   💰 Getting fundamentals...")
+            print("   [INFO] Getting fundamentals...")
             from Experts.Fundemental_Expert import get_fundamental_analysis
 
             fund_result = str(get_fundamental_analysis([ticker], horizon))
@@ -313,7 +318,7 @@ def analyze_ticker(
 
     if not unused_experts[3]:
         try:
-            print("   🧠 Getting enhanced alpha...")
+            print("   [INFO] Getting enhanced alpha...")
             from Experts.Alpha_Expert import get_alpha_analysis
 
             alpha_result = str(get_alpha_analysis([ticker], horizon))
@@ -324,7 +329,7 @@ def analyze_ticker(
         except Exception as e:
             results["alpha_enhanced"] = f"Error: {e}"
 
-    print(f"   ✅ {ticker} analysis complete")
+    print(f"   [OK] {ticker} analysis complete")
     results["expert_predictions"] = expert_predictions
     return results
 
@@ -393,7 +398,7 @@ def extract_signals_from_results(
     The Supervisor LLM receives the full analysis from all 4 expert LLMs
     and generates the final BUY/SELL/HOLD decision.
     """
-    print("\n🧠 Extracting signals using Supervisor LLM...")
+    print("\n[INFO] Extracting signals using Supervisor LLM...")
 
     from Models.Supervisor import supervisor_llm_decision
 
@@ -406,15 +411,15 @@ def extract_signals_from_results(
 
         if debug:
             print(f"\n{'=' * 60}")
-            print(f"   📊 {ticker} - EXPERT ANALYSIS")
+            print(f"   [INFO] {ticker} - EXPERT ANALYSIS")
             print(f"{'=' * 60}")
 
             expert_names = {
-                "news": "📰 NEWS EXPERT",
-                "market": "📈 MARKET EXPERT",
-                "alpha_enhanced": "🧠 ALPHA EXPERT",
-                "alpha": "🧠 ALPHA EXPERT",
-                "fundamental": "💰 FUNDAMENTAL EXPERT",
+                "news": "NEWS EXPERT",
+                "market": "MARKET EXPERT",
+                "alpha_enhanced": "ALPHA EXPERT",
+                "alpha": "ALPHA EXPERT",
+                "fundamental": "FUNDAMENTAL EXPERT",
             }
 
             for expert_key, expert_name in expert_names.items():
@@ -427,7 +432,7 @@ def extract_signals_from_results(
                         print(f"... (truncated)")
 
             print(f"\n{'=' * 60}")
-            print(f"   🎯 SUPERVISOR DECISION")
+            print(f"   [TARGET] SUPERVISOR DECISION")
             print(f"{'=' * 60}")
 
         supervisor_result = supervisor_llm_decision(
@@ -450,10 +455,10 @@ def extract_signals_from_results(
         }
 
         print(
-            f"   ✅ Decision: {action:5} | Direction: {direction:5} | Confidence: {confidence:5.1f}%"
+            f"   [OK] Decision: {action:5} | Direction: {direction:5} | Confidence: {confidence:5.1f}%"
         )
         if reasoning:
-            print(f"   💡 Reasoning: {reasoning}")
+            print(f"   [INFO] Reasoning: {reasoning}")
 
     return signals
 
@@ -490,7 +495,8 @@ def get_llm_reasoning(ticker, analysis_results):
 def export_prediction_csv(
     recommendations, holdings, prices, cash, buy_limit, signals, wallet_name
 ):
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
+
 
     # --- Calcul de la richesse AVANT ---
     portfolio_value_before = sum(
@@ -596,7 +602,7 @@ def export_prediction_csv(
             writer.writeheader()  # Header seulement à la première création
         writer.writerows(rows)
 
-    print(f"✅ CSV exporté → {path}")
+    print(f"[OK] CSV exporté → {path}")
     return path
 
 
@@ -617,8 +623,8 @@ def generate_recommendations(
     - For HOLDINGS with UP direction: buy more (30% of normal allocation)
     - For HOLDINGS with DOWN direction: sell 20-30% of holdings
     """
-    print("\n🎯 Generating recommendations from Supervisor LLM...")
-    print(f"   💰 Budget: max ${max_per_trade:.2f} per trade, ${cash:.2f} total")
+    print("\n[INFO] Generating recommendations from Supervisor LLM...")
+    print(f"   [INFO] Budget: max ${max_per_trade:.2f} per trade, ${cash:.2f} total")
 
     recommendations = []
 
@@ -627,7 +633,7 @@ def generate_recommendations(
 
     invalid_tickers = set(holdings.keys()) - set(valid_holdings.keys())
     if invalid_tickers:
-        print(f"   ⚠️ Skipping invalid tickers (no price data): {invalid_tickers}")
+        print(f"   [WARN] Skipping invalid tickers (no price data): {invalid_tickers}")
 
     watchlist_sorted = sorted(
         valid_watchlist,
@@ -733,13 +739,13 @@ def generate_recommendations(
             extra_info = f" | invest: ${rec.get('investment_amount', 0):.2f}"
 
         print(
-            f"   🎯 {ticker}: {action_display:10} | dir={direction:5} | conf={conf:5.1f}%{extra_info}"
+            f"   [TARGET] {ticker}: {action_display:10} | dir={direction:5} | conf={conf:5.1f}%{extra_info}"
         )
         recommendations.append(rec)
 
     total_invested = sum(r.get("investment_amount", 0) for r in recommendations)
     print(
-        f"\n   📊 Total invested: ${total_invested:.2f} / ${available_budget:.2f} | Remaining: ${remaining_budget:.2f}"
+        f"\n   [INFO] Total invested: ${total_invested:.2f} / ${available_budget:.2f} | Remaining: ${remaining_budget:.2f}"
     )
 
     return recommendations
@@ -749,7 +755,7 @@ def display_results(recommendations, portfolio_value, cash, count, start_time):
     elapsed = time.time() - start_time
     total_net = portfolio_value + cash
     print("\n" + "=" * 60)
-    print("📊 ULTIMATE TRADING ANALYSIS RESULTS")
+    print("[INFO] ULTIMATE TRADING ANALYSIS RESULTS")
     print("=" * 60)
     print(f"💰 Net Worth: ${total_net:,.2f} (Cash: ${cash:,.2f})")
     print("-" * 40)
@@ -761,9 +767,19 @@ def display_results(recommendations, portfolio_value, cash, count, start_time):
 
 
 # --- MAIN ---
+def parse_cli_args():
+    parser = argparse.ArgumentParser(description="Run Ultimate Trading System with optional CLI arguments")
+    parser.add_argument('--wallet-name', type=str, default=None, help='Name of the wallet')
+    parser.add_argument('--cash', type=float, default=None, help='Initial cash amount')
+    parser.add_argument('--holdings', type=str, default=None, help='Holdings in format TICKER:QTY,...')
+    parser.add_argument('--watchlist', type=str, default=None, help='Comma separated list of tickers')
+    parser.add_argument('--horizon', type=int, default=None, help='Analysis horizon in days')
+    parser.add_argument('--debug', action='store_true', help='Enable debug modes')
+    return parser.parse_args()
+
 if __name__ == "__main__":
     start_time = time.time()
-    print("🌟 Starting ULTIMATE Trading System with Supabase Integration...")
+    print("[START] Starting ULTIMATE Trading System with Supabase Integration...")
 
     SUPABASE_URL = os.getenv("SUPABASE_URL")
     SUPABASE_KEY = os.getenv("SUPABASE_KEY")
@@ -772,9 +788,9 @@ if __name__ == "__main__":
     if SUPABASE_URL and SUPABASE_KEY:
         try:
             db = TradingDatabase(SUPABASE_URL, SUPABASE_KEY)
-            print("✅ Connected to Supabase database\n")
+            print("[OK] Connected to Supabase database\n")
         except Exception as e:
-            print(f"❌ Failed to connect to Supabase: {e}")
+            print(f"[ERR] Failed to connect to Supabase: {e}")
 
     wallet_data, wallet_name = get_wallet_choice(db)
     wallet_id = wallet_data.get("id")
@@ -810,14 +826,36 @@ if __name__ == "__main__":
 
         results = {}
         for t in all_tickers:
-            result = analyze_ticker(t, horizon, session_id, unused_experts)
-            results[t] = result
-            expert_outputs[t] = result.get("expert_predictions", {})
+            from Models.graph import graph
+            initial_state = {
+                "ticker": t,
+                "horizon_days": horizon,
+                "raw_data": {},
+                "expert_analyses": {},
+                "supervisor_decision": {},
+                "final_recommendations": [],
+                "judge_evaluation": {},
+                "errors": []
+            }
+            try:
+                final_state = graph.invoke(initial_state)
+                results[t] = final_state
+                expert_outputs[t] = final_state["expert_analyses"]
+            except Exception as e:
+                print(f"❌ Error running LangGraph for {t}: {e}")
+                expert_outputs[t] = {}
 
-        signals = extract_signals_from_results(
-            expert_outputs,
-            expert_text_results=results,
-        )
+        # Re-map signals format for generate_recommendations compatibility
+        signals = {}
+        for t, final_state in results.items():
+            dec = final_state.get("supervisor_decision", {})
+            signals[t] = {
+                "final_direction": dec.get("direction", "flat"),
+                "confidence": dec.get("confidence", 50.0),
+                "action": dec.get("action", "HOLD"),
+                "reasoning": dec.get("reasoning", "No signal"),
+                "available_experts": list(final_state.get("expert_analyses", {}).keys()),
+            }
         recs = generate_recommendations(
             signals,
             holdings,
@@ -915,73 +953,10 @@ if __name__ == "__main__":
         # 📝 LE HOOK PDF (Sections séparées : Portefeuille vs Watchlist)
         # =====================================================================
         print("\n📄 Lancement du formatage PDF (Bilan Richesse Utilisateur)...")
-        pdf_response = ""
         try:
-            from Models.Supervisor import generate_user_report, client
-            import json
-
-            prompt_pdf = f"""
-            En tant que Portfolio Manager, génère l'audit final de RICHESSE en FRANÇAIS.
-            Tu dois SEPARER l'analyse des actifs du portefeuille de ceux de la watchlist.
+            from Models.Supervisor import generate_llm_summary, generate_user_report
             
-            Cash : ${cash}
-            Portefeuille (Quantités détenues) : {list(holdings.keys())}
-            Watchlist (Actifs surveillés) : {watchlist}
-            Recommandations calculées : {json.dumps(recs)}
-
-            Tu DOIS retourner un JSON STRICT avec cette structure exacte, SANS AUCUN texte introductif :
-            {{
-                "portfolio_health": "Paragraphe sur l'état des actifs actuellement dans le portefeuille.",
-                "holdings_decisions": [
-                    {{
-                        "ticker": "AAPL",
-                        "price": 0.0,
-                        "action": "ACHETER/VENDRE/CONSERVER",
-                        "prediction_trend": "Rise/Fall/Neutral",
-                        "quantity": 1.5
-                    }}
-                ],
-                "watchlist_analysis": "Paragraphe sur les opportunités identifiées dans la watchlist.",
-                "watchlist_decisions": [
-                    {{
-                        "ticker": "TSLA",
-                        "price": 0.0,
-                        "action": "ACHETER/OBSERVER",
-                        "prediction_trend": "Rise/Fall/Neutral",
-                        "quantity": 0
-                    }}
-                ]
-            }}
-            Note : 
-            - Place les actifs de la liste 'Portefeuille' UNIQUEMENT dans 'holdings_decisions'.
-            - Place les actifs de la liste 'Watchlist' UNIQUEMENT dans 'watchlist_decisions'.
-            - Utilise les quantités fournies dans les 'Recommandations calculées'.
-            """
-            pdf_response = client.chat.completions.create(
-                model="sonar", messages=[{"role": "user", "content": prompt_pdf}]
-            )
-            pdf_response = pdf_response.choices[0].message.content
-
-            # Nettoyage robuste
-            clean_json = pdf_response.strip()
-            start_idx = clean_json.find("{")
-            end_idx = clean_json.rfind("}")
-
-            if start_idx != -1 and end_idx != -1:
-                clean_json = clean_json[start_idx : end_idx + 1]
-            else:
-                raise ValueError("JSON introuvable dans la réponse de l'IA.")
-
-            pdf_data = json.loads(clean_json)
-
-            # Injection sécurisée des vrais prix du marché (Portefeuille + Watchlist)
-            all_decisions = pdf_data.get("holdings_decisions", []) + pdf_data.get(
-                "watchlist_decisions", []
-            )
-            for dec in all_decisions:
-                t = dec.get("ticker")
-                if t in prices:
-                    dec["price"] = prices[t]
+            pdf_data = generate_llm_summary(cash, holdings, watchlist, recs, prices)
 
             # Génération du PDF avec la nouvelle structure
             pdf_path = generate_user_report(
@@ -991,7 +966,6 @@ if __name__ == "__main__":
 
         except Exception as e:
             print(f"\n❌ Erreur lors du formatage PDF : {e}")
-            print(f"⚠️ Réponse brute reçue de l'IA :\n{pdf_response}")
         # =====================================================================
 
     else:

@@ -1,5 +1,7 @@
 @echo off
-echo Lancement de l'analyse IA (16h00)...
-cd /d "D:\CentralSupelec\Projet industriel\projet-finance"
+cd /d "%~dp0"
+echo ======================================== >> journal_analyse.txt
+echo Lancement du %date% a %time% >> journal_analyse.txt
 call .venv\Scripts\activate
-python run.py
+set PYTHONIOENCODING=utf-8
+python run.py >> journal_analyse.txt 2>&1

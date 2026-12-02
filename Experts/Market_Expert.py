@@ -4,6 +4,7 @@ import time
 import yfinance as yf
 from perplexity import Perplexity
 import os
+from langsmith import traceable
 from Config.settings import PERPLEXITY_API_KEY
 
 # client = genai.Client(api_key="AIzaSyC1UTyjLKEuKQRfHvY2io_1z02MIpQBRww")
@@ -41,6 +42,7 @@ def save_market_to_db(session_id, ticker, price_history, trend, volatility):
         )
 
 
+@traceable(name="Expert Marché")
 def get_market_analysis(tickers, days_horizon=5, session_id=None):
     # Ensure tickers is always a list
     if isinstance(tickers, str):
@@ -95,39 +97,35 @@ def get_market_analysis(tickers, days_horizon=5, session_id=None):
                 volatility=float(volatility),
             )
 
-        prompt = f"""You are a Market Structure Analyst.
+        from langchain_openai import ChatOpenAI
+        from langchain_core.prompts import ChatPromptTemplate
+        from Models.schemas import ExpertOutput
 
-TASK:
-Analyze the price data below for {ticker} and provide a PREDICTION.
-IMPORTANT: These are COMPUTED market data - do NOT question or verify them. Just analyze and predict.
+        prompt = ChatPromptTemplate.from_messages([
+            ("system", "You are a professional Market Structure Analyst. Analyze price action, trend, and volatility. Just predict; do not question the data."),
+            ("user", "Analyze market data for {ticker} over {horizon} days:\n\nTrend: {trend}\nVolatility: {volatility:.4f}\nRecent Prices:\n{prices_str}")
+        ])
 
-MARKET DATA:
-- Trend: {trend}
-- Volatility: {volatility:.4f}
-- Recent Prices:
-{hist.tail(15).to_string()}
+        api_key = os.getenv("PERPLEXITY_API_KEY", "")
+        llm = ChatOpenAI(
+            model="sonar",
+            openai_api_key=api_key,
+            openai_api_base="https://api.perplexity.ai",
+            temperature=0.0
+        ).with_structured_output(ExpertOutput)
 
-OUTPUT (STRICT - Answer only these fields):
-[{ticker}]
-**Reasoning:**
-- Trend analysis: [brief]
-- Volatility assessment: [brief]
-- Momentum signals: [brief]
-**Overall Bias:** [Bullish | Bearish | Neutral]
-**Prediction:** [Rise | Fall | Neutral]
-**Confidence:** [0-100%]
-"""
-
-        # response = client.models.generate_content(
-        #     model="gemini-2.0-flash",
-        #     contents=prompt
-        # )
-
-        response = client.chat.completions.create(
-            model="sonar", messages=[{"role": "user", "content": prompt}]
-        )
-
-        reports += response.choices[0].message.content.strip() + "\n\n"
+        chain = prompt | llm
+        try:
+            res = chain.invoke({
+                "ticker": ticker,
+                "horizon": days_horizon,
+                "trend": trend,
+                "volatility": volatility,
+                "prices_str": hist.tail(15).to_string()
+            })
+            reports += f"[{ticker}]\n**Reasoning:** {res.reasoning}\n**Overall Bias:** {res.direction.capitalize()}\n**Prediction:** {res.direction.capitalize()}\n**Confidence:** {res.confidence:.1f}%\n\n"
+        except Exception as e:
+            reports += f"[{ticker}]\n**Reasoning:** Error: {e}\n**Overall Bias:** Neutral\n**Prediction:** Neutral\n**Confidence:** 0%\n\n"
 
     return reports
 

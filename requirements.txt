@@ -1,9 +1,25 @@
-
 # Core Trading System Dependencies
 yfinance>=0.2.36
 pandas>=2.0.0
 numpy>=1.24.0
 requests>=2.31.0
+scipy>=1.11.0
+
+# Backend API & Thin Client UI
+fastapi>=0.115.0
+uvicorn>=0.31.0
+httpx>=0.27.0
+streamlit>=1.35.0
+plotly>=5.20.0
+
+# LLM, Agents & Real MCP Integration
+langgraph>=0.0.20
+langchain>=0.3.0
+langchain-core>=1.4.0
+langchain-openai>=1.0.0
+langchain-mistralai>=1.0.0
+mcp>=1.0.0
+langchain-mcp-adapters>=0.1.0
 
 # LLM & Search
 perplexipy>=0.1.0
@@ -17,7 +33,7 @@ python-dotenv>=1.0.0
 
 # Reporting & PDF Generation
 fpdf>=1.7.2
+fpdf2
 
 # Optional but recommended
 python-dateutil>=2.8.2
-fpdf2

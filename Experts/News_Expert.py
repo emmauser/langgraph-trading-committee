@@ -186,6 +186,7 @@
 from ddgs import DDGS
 import os
 from perplexity import Perplexity
+from langsmith import traceable
 from Config.settings import PERPLEXITY_API_KEY
 
 # Perplexity Key
@@ -221,21 +222,21 @@ def save_news_to_db(session_id, ticker, articles, tickers_related):
 
 
 def fetch_news(ticker, max_results=5):
-    """Fetch recent news from DuckDuckGo only."""
+    """Fetch recent news via MCP (DuckDuckGo, Yahoo Finance, FMP)."""
+    from Utils.mcp_client import mcp_client
+    
     news_text = ""
     parsed_articles = []
 
     try:
-        with DDGS() as ddgs:
-            # Correct method call: query is the first argument
-            results = list(ddgs.news(f"{ticker} stock news", max_results=max_results))
+        results = mcp_client.call_tool("search_financial_news", {"ticker": ticker, "max_results": max_results})
 
-        if results:
-            news_text += f"--- Source: DuckDuckGo ({ticker}) ---\n"
+        if results and isinstance(results, list):
+            news_text += f"--- News retrieved via MCP for {ticker} ---\n"
             for item in results:
                 title = item.get("title", "No Title")
                 source = item.get("source", "Unknown Source")
-                snippet = item.get("body", "No summary available.")
+                snippet = item.get("summary", "No summary available.")
 
                 news_text += (
                     f"- Title: {title}\n  Source: {source}\n  Summary: {snippet}\n\n"
@@ -244,10 +245,10 @@ def fetch_news(ticker, max_results=5):
                     {"title": title, "source": source, "summary": snippet}
                 )
         else:
-            news_text += "--- Source: DuckDuckGo ---\nNo recent news found.\n"
+            news_text += "--- News MCP ---\nNo recent news found or error.\n"
 
     except Exception as e:
-        news_text += f"--- Source: DuckDuckGo ---\nError fetching: {str(e)}\n"
+        news_text += f"--- News MCP ---\nError fetching: {str(e)}\n"
 
     # Print news for debug
     print(f"\n[DEBUG] News fetched for {ticker}:\n{news_text}\n")
@@ -255,6 +256,7 @@ def fetch_news(ticker, max_results=5):
     return news_text, parsed_articles
 
 
+@traceable(name="Expert News")
 def get_news_analysis(tickers, days_horizon=5, session_id=None):
     all_news = ""
     all_parsed_articles = []
@@ -273,31 +275,35 @@ def get_news_analysis(tickers, days_horizon=5, session_id=None):
             tickers_related=tickers,
         )
 
-    prompt = f"""You are a professional financial news analyst.
+    from langchain_openai import ChatOpenAI
+    from langchain_core.prompts import ChatPromptTemplate
+    from Models.schemas import ExpertOutput
 
-TASK:
-Analyze the news below for each ticker and provide a PREDICTION.
-IMPORTANT: Use ONLY the provided news. Do NOT question or add external data.
+    prompt = ChatPromptTemplate.from_messages([
+        ("system", "You are a professional financial news analyst. Predict performance based ONLY on the news."),
+        ("user", "Analyze the news for {ticker} over {horizon} days:\n\nNEWS:\n{news}")
+    ])
 
-NEWS:
-{all_news}
+    api_key = os.getenv("PERPLEXITY_API_KEY", "")
+    llm = ChatOpenAI(
+        model="sonar",
+        openai_api_key=api_key,
+        openai_api_base="https://api.perplexity.ai",
+        temperature=0.0
+    ).with_structured_output(ExpertOutput)
 
-OUTPUT (STRICT - Answer only these fields for each ticker):
-[TICKER]
-**Reasoning:**
-- Key positive catalysts: [from news only]
-- Key negative risks: [from news only]
-- Market sentiment: [from news only]
-**Overall Bias:** [Bullish | Bearish | Neutral]
-**Prediction:** [Rise | Fall | Neutral]
-**Confidence:** [0-100%]
-"""
+    chain = prompt | llm
+    reports = []
+    for ticker in tickers:
+        try:
+            res = chain.invoke({"ticker": ticker, "horizon": days_horizon, "news": all_news})
+            # Convert structured output to raw text to keep backwards compatibility with old run.py string parsing
+            raw_text = f"[{ticker}]\n**Reasoning:** {res.reasoning}\n**Overall Bias:** {res.direction.capitalize()}\n**Prediction:** {res.direction.capitalize()}\n**Confidence:** {res.confidence:.1f}%"
+            reports.append(raw_text)
+        except Exception as e:
+            reports.append(f"[{ticker}]\n**Reasoning:** Error: {e}\n**Overall Bias:** Neutral\n**Prediction:** Neutral\n**Confidence:** 0%")
 
-    response = client.chat.completions.create(
-        model="sonar", messages=[{"role": "user", "content": prompt}]
-    )
-
-    return response.choices[0].message.content.strip()
+    return "\n\n".join(reports)
 
 
 if __name__ == "__main__":
